@@ -78,6 +78,7 @@ class FastGenerator:
 
 @app.cls(
     image=runtime, gpu="L40S", volumes={"/cache": cache},
+    secrets=[modal.Secret.from_name("gen-huggingface")],
     timeout=600, scaledown_window=180
 )
 class PhotographyGenerator:
@@ -108,6 +109,7 @@ class PhotographyGenerator:
 
 @app.cls(
     image=runtime, gpu="H100", volumes={"/cache": cache},
+    secrets=[modal.Secret.from_name("gen-huggingface")],
     timeout=900, scaledown_window=180
 )
 class DesignGenerator:
