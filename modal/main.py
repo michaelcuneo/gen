@@ -9,14 +9,14 @@ app = modal.App("gen-flux")
 image = modal.Image.debian_slim(python_version="3.11").pip_install("torch", "diffusers>=0.35", "transformers", "accelerate", "safetensors", "fastapi", "pydantic", "pillow").env({"HF_HOME":"/cache/huggingface"})
 cache = modal.Volume.from_name("gen-hf-cache", create_if_missing=True)
 
-@app.cls(image=image, gpu="L40S", volumes={"/cache":cache}, timeout=300, scaledown_window=120)
+@app.cls(image=image, gpu="L40S", volumes={"/cache":cache}, secrets=[modal.Secret.from_name("gen-huggingface")], timeout=300, scaledown_window=120)
 class Generator:
     @modal.enter()
     def load(self):
         import torch
         from diffusers import FluxPipeline
         self.torch = torch
-        self.pipe = FluxPipeline.from_pretrained("black-forest-labs/FLUX.1-schnell", torch_dtype=torch.bfloat16).to("cuda")
+        self.pipe = FluxPipeline.from_pretrained("black-forest-labs/FLUX.1-schnell", dtype=torch.bfloat16).to("cuda")
 
     @modal.method()
     def generate(self, prompt: str, aspect: str):
