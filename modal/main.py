@@ -18,8 +18,8 @@ runtime = (
 )
 
 PRESETS = {
-    "fast": {"draft": 4, "standard": 4, "high": 4},
-    "photography": {"draft": 4, "standard": 4, "high": 4},
+    "fast": {"draft": 2, "standard": 3, "high": 4},
+    "photography": {"draft": 2, "standard": 3, "high": 4},
     "design": {"draft": 16, "standard": 28, "high": 40}
 }
 SIZES = {
@@ -41,10 +41,10 @@ def dimensions(aspect: str, resolution: str):
 
 def encode(picture, seed: int, model: str, width: int, height: int):
     buffer = io.BytesIO()
-    picture.save(buffer, format="PNG")
+    picture.save(buffer, format="JPEG", quality=92, optimize=True)
     return {
         "image": base64.b64encode(buffer.getvalue()).decode("ascii"),
-        "mime": "image/png",
+        "mime": "image/jpeg",
         "seed": seed, "model": model,
         "width": width, "height": height
     }
