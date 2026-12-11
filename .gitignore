@@ -1,0 +1,11 @@
+node_modules
+.svelte-kit
+.sst
+.env
+.env.*
+!.env.example
+build
+dist
+.DS_Store
+__pycache__
+*.pyc
