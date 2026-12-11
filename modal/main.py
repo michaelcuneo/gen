@@ -7,6 +7,7 @@ import modal
 
 app = modal.App("gen-flux")
 cache = modal.Volume.from_name("gen-hf-cache", create_if_missing=True)
+progress_store = modal.Dict.from_name("gen-progress", create_if_missing=True)
 runtime = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git")
@@ -40,6 +41,25 @@ def dimensions(aspect: str, resolution: str):
     height = round(math.sqrt(area / ratio) / 16) * 16
     return max(256, width), max(256, height)
 
+def report_progress(key: str | None, stage: str, message: str, step: int = 0, total: int = 0):
+    """Shared, real worker status. Percent is meaningful only during denoising."""
+    if not key:
+        return
+    progress_store.put(key, {
+        "stage": stage,
+        "message": message,
+        "step": step,
+        "total": total,
+        "percent": round(step / total * 100) if total else None,
+    })
+
+def step_callback(key: str | None, total: int):
+    def callback(pipeline, index, timestep, kwargs):
+        step = index + 1
+        report_progress(key, "rendering", f"Rendering step {step} of {total}", step, total)
+        return kwargs
+    return callback
+
 def encode(picture, seed: int, model: str, width: int, height: int):
     buffer = io.BytesIO()
     picture.save(buffer, format="JPEG", quality=92, optimize=True)
@@ -66,15 +86,19 @@ class FastGenerator:
         print("GEN FAST: ready", flush=True)
 
     @modal.method()
-    def generate(self, prompt: str, aspect: str, resolution: str, quality: str):
+    def generate(self, prompt: str, aspect: str, resolution: str, quality: str, progress_key: str | None = None):
         import torch
         width, height = dimensions(aspect, resolution)
         seed = secrets.randbelow(2**31)
+        steps = PRESETS["fast"][quality]
+        report_progress(progress_key, "preparing", "Preparing prompt and GPU pipeline")
         result = self.pipe(
             prompt=prompt, width=width, height=height,
-            num_inference_steps=PRESETS["fast"][quality], guidance_scale=0.0,
-            generator=torch.Generator(device="cuda").manual_seed(seed)
+            num_inference_steps=steps, guidance_scale=0.0,
+            generator=torch.Generator(device="cuda").manual_seed(seed),
+            callback_on_step_end=step_callback(progress_key, steps)
         ).images[0]
+        report_progress(progress_key, "finalizing", "Encoding finished image")
         return encode(result, seed, "FLUX.1 Schnell", width, height)
 
 @app.cls(
@@ -93,19 +117,23 @@ class PhotographyGenerator:
         print("GEN PHOTOGRAPHY: ready", flush=True)
 
     @modal.method()
-    def generate(self, prompt: str, aspect: str, resolution: str, quality: str):
+    def generate(self, prompt: str, aspect: str, resolution: str, quality: str, progress_key: str | None = None):
         import torch
         width, height = dimensions(aspect, resolution)
         seed = secrets.randbelow(2**31)
+        steps = PRESETS["photography"][quality]
+        report_progress(progress_key, "preparing", "Preparing prompt and GPU pipeline")
         final_prompt = (
             "Photorealistic image with natural lighting, coherent materials, "
             "lifelike texture and professional photographic composition. " + prompt
         )
         result = self.pipe(
             prompt=final_prompt, width=width, height=height,
-            num_inference_steps=PRESETS["photography"][quality], guidance_scale=1.0,
-            generator=torch.Generator(device="cuda").manual_seed(seed)
+            num_inference_steps=steps, guidance_scale=1.0,
+            generator=torch.Generator(device="cuda").manual_seed(seed),
+            callback_on_step_end=step_callback(progress_key, steps)
         ).images[0]
+        report_progress(progress_key, "finalizing", "Encoding finished image")
         return encode(result, seed, "FLUX.2 Klein 4B", width, height)
 
 @app.cls(
@@ -125,15 +153,19 @@ class DesignGenerator:
         print("GEN DESIGN: ready", flush=True)
 
     @modal.method()
-    def generate(self, prompt: str, aspect: str, resolution: str, quality: str):
+    def generate(self, prompt: str, aspect: str, resolution: str, quality: str, progress_key: str | None = None):
         import torch
         width, height = dimensions(aspect, resolution)
         seed = secrets.randbelow(2**31)
+        steps = PRESETS["design"][quality]
+        report_progress(progress_key, "preparing", "Preparing prompt and GPU pipeline")
         result = self.pipe(
             prompt=prompt, width=width, height=height,
-            num_inference_steps=PRESETS["design"][quality], true_cfg_scale=4.0,
-            generator=torch.Generator(device="cuda").manual_seed(seed)
+            num_inference_steps=steps, true_cfg_scale=4.0,
+            generator=torch.Generator(device="cuda").manual_seed(seed),
+            callback_on_step_end=step_callback(progress_key, steps)
         ).images[0]
+        report_progress(progress_key, "finalizing", "Encoding finished image")
         return encode(result, seed, "Qwen-Image-2512", width, height)
 
 @app.function(
@@ -171,9 +203,15 @@ def api():
         authenticate(authorization)
         if body.mode not in generators or body.aspect not in SIZES or body.resolution not in RESOLUTIONS or body.quality not in PRESETS[body.mode]:
             raise HTTPException(status_code=422, detail="Unsupported generation options")
+        progress_key = secrets.token_urlsafe(24)
+        await progress_store.put.aio(progress_key, {
+            "stage": "queued", "message": "Waiting for a GPU worker", 
+            "step": 0, "total": 0, "percent": None
+        })
         handle = await generators[body.mode].generate.spawn.aio(
-            body.prompt, body.aspect, body.resolution, body.quality
+            body.prompt, body.aspect, body.resolution, body.quality, progress_key
         )
+        await progress_store.put.aio(handle.object_id, progress_key)
         return {"id": handle.object_id, "status": "queued"}
 
     @service.get("/status/{job_id}")
@@ -181,15 +219,21 @@ def api():
         authenticate(authorization)
         if not job_id.startswith("fc-") or len(job_id) > 100:
             raise HTTPException(status_code=400, detail="Invalid job ID")
+        key = await progress_store.get.aio(job_id)
+        if not key:
+            raise HTTPException(status_code=404, detail="Job not found")
+        snapshot = await progress_store.get.aio(key, {}) or {}
         handle = modal.FunctionCall.from_id(job_id)
         try:
             result = await handle.get.aio(timeout=0)
         except TimeoutError:
-            return {"status": "processing"}
+            return {"status": "processing", **snapshot}
         except Exception:
             print("GEN: worker failed for job", job_id, flush=True)
-            return {"status": "failed", "error": "GPU generation failed. Check Modal logs."}
-        return {"status": "completed", **result}
+            return {"status": "failed", "error": "GPU generation failed. Check Modal logs.", **snapshot}
+        return {"status": "completed", "stage": "complete", "message": "Image ready",
+                "percent": 100, "step": snapshot.get("total", 0),
+                "total": snapshot.get("total", 0), **result}
 
     # Keep previous clients operational.
     @service.post("/generate")
