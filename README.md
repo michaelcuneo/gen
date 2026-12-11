@@ -18,7 +18,7 @@ The UI supports 1:1, 4:3, 3:4, 16:9 and 9:16 canvases, three resolutions (approx
 
 Browser → AWS SvelteKit `POST /api/generate` → Modal `POST /submit` → GPU job.
 
-Browser polls AWS `GET /api/generate/:id` → Modal `GET /status/:id` until complete.
+Browser polls AWS `GET /api/generate/:id` → Modal `GET /status/:id` until complete. GPU workers publish stage and real denoising-step counts into a shared Modal Dict (`gen-progress`), which status polling reads. Rendering percentages reflect completed diffusion steps only, not model download or startup; those stages remain indeterminate.
 
 This removes the old 55-second wait on GPU inference. Results are transferred as base64 JPEGs and stored in browser memory **only**; refresh clears them. A stopped browser poll does **not** cancel a GPU job.
 
@@ -81,6 +81,7 @@ npx sst deploy --stage production
 
 - **Do not expose this publicly before adding authentication and rate limiting.** The current SvelteKit API allows anonymous users to spawn chargeable Modal GPU work.
 - There is no S3 image persistence or durable job history yet.
+- Modal progress polling shows queued/preparing/rendering/finalizing phases and actual denoising steps. Model downloads and GPU startup do not have reliable percentage progress. Modal Dict job keys naturally expire after inactivity.
 - Inference steps and maximum dimensions are currently intentionally constrained.
 - Modal GPU models and Python dependencies are not yet integration-tested in this environment. Check runtime logs after deploying, especially on first Design/Photography use.
 - Verify model licences and usage conditions before commercial deployment.
