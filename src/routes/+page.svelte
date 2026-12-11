@@ -247,8 +247,7 @@
   @media(max-width:1180px){.content{padding:40px 26px 65px}.layout{grid-template-columns:minmax(310px,380px) minmax(0,1fr);gap:18px}.controls{padding:22px 19px}.canvas,.empty{min-height:470px}.topbar{padding:0 26px}}
   @media(max-width:900px){.layout{grid-template-columns:1fr}.controls{max-width:none}.canvas,.empty{min-height:430px}.introcorner{display:none}.content{padding:33px 22px 65px}}
   @media(max-width:560px){.rail{width:45px}.rail .brand{font-size:30px}.topbar{height:60px;padding:0 15px}.topright{font-size:9px}.breadcrumb{font-size:9px;gap:7px}.content{padding:26px 13px 50px}.intro{margin-bottom:27px}.intro h1{font-size:38px}.controls{padding:18px 14px}.mode{gap:10px}.modeicon{width:37px;height:37px}.modecopy small{font-size:10px}.choicegrid button{padding:10px 7px}.choicegrid button span{font-size:9px}.ratios{gap:4px}.canvas,.empty{min-height:340px}.emptyart{transform:scale(.7);margin-bottom:0}.empty h2{font-size:24px}.canvasmeta{font-size:8px}footer{padding:18px 15px;flex-wrap:wrap}footer span:nth-child(2){display:none}}
-</style>
-<style>
+
   .progressphase{font-size:10px;font-weight:800;letter-spacing:.18em;color:#71885c;margin:20px 0 0}
   .progressnumber{font-size:clamp(48px,7vw,80px);font-weight:650;letter-spacing:-.07em;color:#526d43;line-height:1.1;margin:8px 0 20px}
   .realprogress{appearance:none;width:min(330px,90%);height:8px;border:0;border-radius:10px;background:#d4d9cd;overflow:hidden;margin-bottom:14px}
