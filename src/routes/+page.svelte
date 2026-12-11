@@ -1,57 +1,230 @@
 <script lang="ts">
- let prompt = $state('');
- let aspect = $state('square');
- let loading = $state(false);
- let error = $state('');
- let image = $state('');
- let seed = $state<number | null>(null);
- async function generate() {
-   if (!prompt.trim() || loading) return;
-   loading = true; error = '';
-   try {
-     const response = await fetch('/api/generate', { method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({prompt,aspect}) });
-     const result = await response.json();
-     if (!response.ok) throw new Error(result.error || 'Generation failed');
-     image = 'data:image/jpeg;base64,' + result.image; seed = result.seed;
-   } catch (e) { error = e instanceof Error ? e.message : 'Generation failed'; }
-   finally { loading = false; }
- }
+  type Mode = 'design' | 'photography' | 'fast';
+  type Aspect = 'square' | 'landscape' | 'portrait' | 'wide' | 'tall';
+  type Resolution = 'small' | 'medium' | 'large';
+  type Quality = 'draft' | 'standard' | 'high';
+  type Result = {image:string; mime:string; seed:number; model:string; width:number; height:number; prompt:string; mode:Mode; at:number};
+  const modes = [
+    { id: 'design' as Mode, name: 'Design', subtitle: 'Art direction, graphics & type', model: 'Qwen Image 2512', symbol: '◈' },
+    { id: 'photography' as Mode, name: 'Photography', subtitle: 'Realism, mood & cinematic light', model: 'FLUX.2 Klein 4B', symbol: '◎' },
+    { id: 'fast' as Mode, name: 'Fast', subtitle: 'Explore ideas at speed', model: 'FLUX.1 Schnell', symbol: '↗' }
+  ];
+  const ratios: {id:Aspect;label:string;ratio:number}[] = [
+    {id:'square',label:'1:1',ratio:1},
+    {id:'landscape',label:'4:3',ratio:4/3},
+    {id:'portrait',label:'3:4',ratio:3/4},
+    {id:'wide',label:'16:9',ratio:16/9},
+    {id:'tall',label:'9:16',ratio:9/16}
+  ];
+  const resolutionSizes:Record<Resolution,number> = {small:640,medium:896,large:1152};
+  const qualityOptions:{id:Quality;name:string;detail:string}[] = [
+    {id:'draft',name:'Draft',detail:'Quick iteration'},
+    {id:'standard',name:'Standard',detail:'Balanced'},
+    {id:'high',name:'High',detail:'Maximum detail'}
+  ];
+  let mode = $state<Mode>('photography');
+  let prompt = $state('');
+  let aspect = $state<Aspect>('square');
+  let resolution = $state<Resolution>('medium');
+  let quality = $state<Quality>('standard');
+  let generating = $state(false);
+  let jobStatus = $state('');
+  let error = $state('');
+  let results = $state<Result[]>([]);
+  let active = $state(0);
+  let cancelled = false;
+  let stopController: AbortController | null = null;
+  const currentMode = $derived(modes.find((entry) => entry.id === mode)!);
+  const currentRatio = $derived(ratios.find((entry) => entry.id === aspect)!);
+  const pixelWidth = $derived(Math.round(Math.sqrt(resolutionSizes[resolution]**2 * currentRatio.ratio)/16)*16);
+  const pixelHeight = $derived(Math.round(Math.sqrt(resolutionSizes[resolution]**2 / currentRatio.ratio)/16)*16);
+  const selected = $derived(results[active] ?? null);
+  function sleep(ms:number) { return new Promise<void>(resolve => setTimeout(resolve,ms)); }
+  async function generate() {
+    if (!prompt.trim() || generating) return;
+    generating = true;
+    cancelled = false;
+    error = '';
+    jobStatus = 'Submitting generation';
+    const settings = {prompt:prompt.trim(),mode,aspect,resolution,quality};
+    try {
+      stopController = new AbortController();
+      const submitted = await fetch('/api/generate',{
+        method:'POST',headers:{'content-type':'application/json'},
+        body:JSON.stringify(settings),signal:stopController.signal
+      });
+      const initial = await submitted.json();
+      if (!submitted.ok || !initial.id) throw new Error(initial.error || 'Could not submit the job');
+      jobStatus = 'Queued on Modal GPU';
+      while (!cancelled) {
+        await sleep(2500);
+        if (cancelled) break;
+        const response = await fetch('/api/generate/' + encodeURIComponent(initial.id),{
+          signal:stopController.signal
+        });
+        const progress = await response.json();
+        if (!response.ok) throw new Error(progress.error || 'Could not check generation status');
+        if (progress.status === 'failed') throw new Error(progress.error || 'Image generation failed');
+        if (progress.status === 'completed') {
+          if (!progress.image) throw new Error('Generator returned an empty image');
+          results = [{
+            image:'data:' + (progress.mime || 'image/png') + ';base64,' + progress.image,
+            mime:progress.mime || 'image/png',
+            seed:progress.seed,
+            model:progress.model || currentMode.model,
+            width:progress.width, height:progress.height,
+            prompt:settings.prompt,mode:settings.mode,at:Date.now()
+          },...results].slice(0,12);
+          active = 0;
+          jobStatus = 'Complete';
+          break;
+        }
+        jobStatus = 'Generating on GPU · ' + (progress.status === 'queued' ? 'queued' : 'processing');
+      }
+    } catch (cause) {
+      if (!cancelled) error = cause instanceof Error ? cause.message : 'Generation failed';
+    } finally {
+      generating = false;
+      stopController = null;
+    }
+  }
+  function stop() {
+    cancelled = true;
+    stopController?.abort();
+    generating = false;
+    jobStatus = 'Stopped watching job';
+  }
+  function usePrompt(value:Result) {
+    prompt = value.prompt;
+    mode = value.mode;
+    window.scrollTo({top:0,behavior:'smooth'});
+  }
 </script>
-<svelte:head><title>Gen — AI image studio</title><meta name="description" content="Image generation powered by Modal GPU inference." /></svelte:head>
-<div class="shell">
- <header><strong class="brand">GEN<span>.</span></strong><small>IMAGE STUDIO / FLUX</small></header>
- <main>
-  <section class="editor">
-   <div class="eyebrow">01 / CREATE</div>
-   <h1>Imagine<br/><em>anything.</em></h1>
-   <p>Turn a thought into an image. Powered by FLUX on Modal.</p>
-   <form onsubmit={(event)=>{event.preventDefault(); generate();}}>
-    <label for="prompt">YOUR PROMPT</label>
-    <textarea id="prompt" bind:value={prompt} maxlength="2000" rows="6" placeholder="A cinematic photograph of a brutalist building emerging from a misty forest, early morning light..." required></textarea>
-    <label for="aspect">CANVAS FORMAT</label>
-    <select id="aspect" bind:value={aspect}><option value="square">1:1 Square</option><option value="landscape">4:3 Landscape</option><option value="portrait">3:4 Portrait</option></select>
-    <button disabled={loading || !prompt.trim()} type="submit">{loading ? 'GENERATING…' : 'GENERATE IMAGE →'}</button>
-   </form>
-   {#if error}<div class="error" role="alert">{error}</div>{/if}
-   <small>Cold GPU workers can take longer. This is an MVP; add authentication before exposing it publicly.</small>
-  </section>
-  <section class="preview" aria-label="Generated image">
-   <div class="previewtop"><span>02 / OUTPUT</span><span>{image ? 'READY' : 'AWAITING INPUT'}</span></div>
-   {#if image}<img src={image} alt={prompt}/><div class="actions"><span>SEED / {seed ?? 'RANDOM'}</span><a href={image} download="gen-image.jpg">DOWNLOAD ↗</a></div>
-   {:else if loading}<div class="placeholder"><div class="spinner"></div><span>CREATING YOUR IMAGE</span></div>
-   {:else}<div class="placeholder"><div class="mark">✳</div><span>YOUR NEXT IMAGE STARTS HERE</span></div>{/if}
-  </section>
- </main>
- <footer><span>GEN / EXPERIMENTAL IMAGE LAB</span><span>AWS × MODAL</span></footer>
+
+<svelte:head>
+  <title>Gen — Creative image studio</title>
+  <meta name="description" content="Image generation studio for design, photography and rapid exploration." />
+</svelte:head>
+
+<div class="app">
+  <aside class="rail" aria-label="Workspace">
+    <a class="brand" href="/" aria-label="Gen home">g<span>.</span></a>
+    <div class="railword">STUDIO</div>
+    <div class="railend">01—03</div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <div class="breadcrumb"><span>WORKSPACE</span><span class="slash">/</span><strong>Image generation</strong></div>
+      <div class="topright"><span class="indicator"></span> GEN ENGINE <span class="version">/ 01</span></div>
+    </header>
+    <div class="content">
+      <div class="intro">
+        <div><div class="kicker"><span class="kickerline"></span> YOUR CREATIVE WORKSPACE</div><h1>Make something <i>remarkable.</i></h1><p>Three ways to create. Infinite ways to imagine.</p></div>
+        <div class="introcorner">IMAGINATION<br/>→ RENDERED.</div>
+      </div>
+      <div class="layout">
+        <section class="controls" aria-label="Generation settings">
+          <div class="sectionhead"><span>01</span> CHOOSE YOUR ENGINE</div>
+          <div class="modes" role="group" aria-label="Image generation mode">
+            {#each modes as item}
+              <button class:chosen={mode === item.id} class="mode" type="button" onclick={() => mode = item.id} aria-pressed={mode === item.id}>
+                <span class="modeicon">{item.symbol}</span>
+                <span class="modecopy"><strong>{item.name}</strong><small>{item.subtitle}</small></span>
+                <span class="radiodot" aria-hidden="true"></span>
+              </button>
+            {/each}
+          </div>
+          <div class="enginefoot"><span>ACTIVE MODEL</span><strong>{currentMode.model}</strong></div>
+
+          <div class="sectionhead prompthead"><span>02</span> THE IDEA</div>
+          <div class="promptbox">
+            <label for="prompt">DESCRIBE YOUR IMAGE</label>
+            <textarea id="prompt" bind:value={prompt} maxlength="2000" placeholder={mode === 'design' ? 'An editorial poster with expressive typography, bold geometry and a sophisticated visual hierarchy…' : mode === 'photography' ? 'A cinematic portrait shot on medium format, natural window light, beautifully textured shadows…' : 'An impossible architectural structure in a field of wildflowers…'}></textarea>
+            <div class="promptfooter"><span>Be specific. The details matter.</span><span>{prompt.length} / 2000</span></div>
+          </div>
+
+          <div class="sectionhead settingshead"><span>03</span> OUTPUT SETTINGS</div>
+          <div class="settinglabel"><strong>Aspect ratio</strong><small>Choose your canvas</small></div>
+          <div class="ratios" role="group" aria-label="Aspect ratio">
+            {#each ratios as item}
+              <button type="button" class:active={aspect === item.id} onclick={() => aspect = item.id} aria-label={item.label} aria-pressed={aspect === item.id}>
+                <span class="ratioicon" style:aspect-ratio={item.ratio}></span><span>{item.label}</span>
+              </button>
+            {/each}
+          </div>
+          <div class="settinglabel spaced"><strong>Resolution</strong><small>Output size</small></div>
+          <div class="choicegrid" role="group" aria-label="Resolution">
+            {#each [{id:'small',label:'Small',detail:'0.4 MP'},{id:'medium',label:'Medium',detail:'0.8 MP'},{id:'large',label:'Large',detail:'1.3 MP'}] as item}
+              <button type="button" class:selected={resolution === item.id} onclick={() => resolution = item.id as Resolution} aria-pressed={resolution === item.id}><strong>{item.label}</strong><span>{item.detail}</span></button>
+            {/each}
+          </div>
+          <div class="dimensions">ESTIMATED OUTPUT <strong>{pixelWidth} × {pixelHeight} px</strong></div>
+          <div class="settinglabel spaced"><strong>Quality</strong><small>Rendering effort</small></div>
+          <div class="choicegrid" role="group" aria-label="Quality">
+            {#each qualityOptions as item}
+              <button type="button" class:selected={quality === item.id} onclick={() => quality = item.id} aria-pressed={quality === item.id}><strong>{item.name}</strong><span>{item.detail}</span></button>
+            {/each}
+          </div>
+          {#if mode !== 'design'}<p class="qualitynote">Distilled FLUX models are optimised for a small number of steps. Resolution has a larger impact than quality presets.</p>{/if}
+          <div class="submitrow">
+            <button class="generate" type="button" onclick={generate} disabled={!prompt.trim() || generating}><span>{generating ? 'CREATING IMAGE' : 'GENERATE IMAGE'}</span><span class="generatearrow">{generating ? '◌' : '↗'}</span></button>
+            {#if generating}<button class="stop" type="button" onclick={stop}>Stop watching</button>{/if}
+          </div>
+          {#if error}<p class="error" role="alert">{error}</p>{/if}
+        </section>
+
+        <section class="canvasarea" aria-label="Your creations">
+          <div class="canvashead"><div><span class="sectionnum">04</span><strong>YOUR CANVAS</strong></div><span class="canvasmeta">{results.length ? results.length + ' / SESSION OUTPUTS' : 'READY FOR YOUR FIRST IDEA'}</span></div>
+          <div class="canvas" class:hasimage={!!selected}>
+            {#if generating}
+              <div class="empty loading" role="status" aria-live="polite">
+                <div class="loadingmark"><span></span><span></span><span></span></div>
+                <h2>Making it real<span class="ellipsis">…</span></h2>
+                <p>{jobStatus}</p>
+                <div class="loadline"><div></div></div>
+                <small>Model startup and rendering happen on Modal. You can keep this page open.</small>
+              </div>
+            {:else if selected}
+              <img class="heroimage" src={selected.image} alt={selected.prompt}/>
+            {:else}
+              <div class="empty">
+                <div class="emptyart" aria-hidden="true"><div class="artframe one"></div><div class="artframe two"></div><div class="artcircle"></div><span>✳</span></div>
+                <h2>A blank canvas.<br/><i>Endless possibilities.</i></h2>
+                <p>Your next creation will appear here.</p>
+              </div>
+            {/if}
+          </div>
+          {#if selected && !generating}
+            <div class="resultbar">
+              <div class="resultinfo"><span class="successdot"></span><strong>RENDER COMPLETE</strong><span>{selected.width} × {selected.height}</span><span>{selected.model}</span></div>
+              <a class="download" href={selected.image} download={'gen-' + selected.seed + '.png'}>DOWNLOAD PNG <span>↗</span></a>
+            </div>
+            <div class="resultprompt"><span>PROMPT</span><p>{selected.prompt}</p><button type="button" onclick={() => usePrompt(selected)}>REUSE ↗</button></div>
+          {:else}
+            <div class="underbar"><span>CREATIVE COMPUTE / AWS × MODAL</span><span>PNG OUTPUT</span></div>
+          {/if}
+          {#if results.length > 1}
+            <div class="historyhead">RECENT CREATIONS <span>THIS SESSION</span></div>
+            <div class="gallery">
+              {#each results as item, index}
+                <button type="button" class:current={active === index} aria-label={'View creation ' + (index+1)} onclick={() => active = index}><img src={item.image} alt={item.prompt}/></button>
+              {/each}
+            </div>
+          {/if}
+        </section>
+      </div>
+    </div>
+    <footer><span>GEN / CREATIVE IMAGE LAB</span><span>DESIGN IS AN EXPERIMENT.</span><span>POWERED BY MODAL</span></footer>
+  </div>
 </div>
 <style>
- :global(*){box-sizing:border-box}:global(body){margin:0;background:#10100f;color:#f2f0e9;font-family:Inter,ui-sans-serif,system-ui,sans-serif}:global(button),:global(textarea),:global(select){font:inherit}
- .shell{max-width:1450px;margin:auto;min-height:100vh;display:flex;flex-direction:column;padding:0 38px}header,footer{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #353530;padding:24px 0}footer{border-bottom:0;border-top:1px solid #353530;color:#888881;font-size:11px;letter-spacing:.15em;margin-top:auto}
- .brand{font-size:26px;letter-spacing:-.08em}.brand span{color:#dfef7c}small,.eyebrow,.previewtop,label{font-size:11px;letter-spacing:.13em;color:#9b9b92}main{display:grid;grid-template-columns:minmax(310px,.82fr) minmax(0,1.18fr);gap:60px;padding:66px 0 90px;align-items:start}
- h1{font-size:clamp(54px,6vw,100px);font-weight:650;letter-spacing:-.085em;line-height:.97;margin:30px 0}h1 em{color:#ddec7e;font-style:normal}p{color:#a6a69c;line-height:1.6;margin-bottom:48px;font-size:14px}form{display:flex;flex-direction:column;gap:14px}label{margin-top:9px;font-weight:700}
- textarea,select{width:100%;background:#1b1b19;border:1px solid #41413b;color:#f6f4ee;border-radius:5px;padding:16px;outline:0}textarea{resize:vertical;min-height:150px;line-height:1.55}textarea:focus,select:focus{border-color:#ddec7e}
- button{margin-top:12px;background:#ddec7e;border:0;padding:19px;color:#171913;font-weight:800;font-size:12px;letter-spacing:.1em;cursor:pointer;border-radius:4px}button:disabled{opacity:.45;cursor:not-allowed}.error{color:#ffc7ad;font-size:13px;margin-top:17px}.editor>small{display:block;line-height:1.7;margin-top:22px;letter-spacing:0}
- .preview{background:#1b1b19;border:1px solid #353530;padding:15px;min-height:550px}.previewtop{display:flex;justify-content:space-between;padding:6px 4px 20px}.preview img{display:block;width:100%;height:auto;max-height:790px;object-fit:contain}
- .placeholder{min-height:550px;background:repeating-linear-gradient(45deg,#21211e,#21211e 1px,#242420 1px,#242420 16px);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;color:#aaa99c;font-size:10px;letter-spacing:.2em;text-align:center}.mark{font-size:125px;color:#515148}.spinner{width:70px;height:70px;border:2px solid #ddec7e;border-left-color:transparent;border-radius:50%;animation:spin 1s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
- .actions{display:flex;justify-content:space-between;align-items:center;margin:18px 3px 4px;font-size:11px;letter-spacing:.1em;color:#aaa99c}.actions a{color:#ddec7e;text-decoration:none;font-weight:800}@media(max-width:800px){.shell{padding:0 20px}main{display:flex;flex-direction:column;gap:35px;padding:38px 0}.editor,.preview{width:100%}.preview,.placeholder{min-height:350px}h1{font-size:64px}}
+  :global(*){box-sizing:border-box} :global(html){background:#f4f2ed} :global(body){margin:0;color:#20231e;font-family:Inter,Arial,Helvetica,sans-serif;-webkit-font-smoothing:antialiased} :global(button),:global(textarea){font:inherit} :global(button){cursor:pointer} :global(button:focus-visible),:global(textarea:focus-visible),:global(a:focus-visible){outline:3px solid #8b9e41;outline-offset:3px}
+  .app{min-height:100vh;display:flex}.rail{width:72px;background:#1e231b;color:#e9f1ca;flex-shrink:0;display:flex;align-items:center;flex-direction:column;padding:23px 0;position:sticky;top:0;height:100vh}.brand{font-size:40px;line-height:1;font-weight:850;letter-spacing:-.13em;text-decoration:none;color:inherit}.brand span{color:#c9e394}.railword{writing-mode:vertical-rl;font-size:10px;letter-spacing:.3em;margin:auto;opacity:.5}.railend{font-size:10px;letter-spacing:.12em;opacity:.55}
+  .workspace{min-width:0;flex:1}.topbar{height:73px;border-bottom:1px solid #dcded5;display:flex;justify-content:space-between;align-items:center;padding:0 42px}.breadcrumb,.topright{font-size:11px;letter-spacing:.12em}.breadcrumb{display:flex;gap:18px;color:#85897f}.breadcrumb strong{color:#242920;font-weight:700}.slash{color:#babdb1}.topright{display:flex;align-items:center;gap:10px;font-weight:700}.indicator,.successdot{display:inline-block;width:7px;height:7px;border-radius:50%;background:#8ba14d}.version{color:#a2a69b}.content{max-width:1700px;padding:54px 52px 95px;margin:auto}.intro{display:flex;justify-content:space-between;align-items:end;margin-bottom:48px}.kicker{display:flex;align-items:center;gap:12px;font-size:10px;letter-spacing:.2em;font-weight:750;color:#707669}.kickerline{width:26px;height:1px;background:#7e866d}h1{font-weight:580;font-size:clamp(35px,4.3vw,70px);letter-spacing:-.065em;line-height:1.05;margin:17px 0 13px}h1 i,.empty h2 i{font-style:normal;color:#83945e}.intro p{margin:0;color:#7b8076;font-size:14px}.introcorner{text-align:right;font-size:10px;line-height:1.7;letter-spacing:.13em;font-weight:700;color:#9b9f93}
+  .layout{display:grid;grid-template-columns:minmax(360px,440px) minmax(0,1fr);gap:34px;align-items:start}.controls{background:#fff;border:1px solid #e0e2da;padding:26px 25px 28px;box-shadow:0 12px 40px #2b33270a}.sectionhead{display:flex;align-items:center;gap:12px;font-size:11px;font-weight:800;letter-spacing:.11em}.sectionhead>span,.sectionnum{color:#81935d;font-weight:800}.modes{display:grid;gap:8px;margin-top:20px}.mode{width:100%;display:flex;align-items:center;text-align:left;gap:16px;background:#f7f8f5;border:1px solid #e8eae3;border-radius:5px;padding:14px;color:#23271f;transition:background .2s,border-color .2s}.mode:hover{background:#f0f4e8}.mode.chosen{border-color:#81955e;background:#f2f6e9}.modeicon{width:45px;height:45px;display:grid;place-items:center;font-size:28px;background:#e6e8e0;border-radius:4px;font-weight:400}.chosen .modeicon{background:#dce9c1;color:#465c2f}.modecopy{display:flex;flex:1;flex-direction:column;gap:5px}.modecopy strong{font-size:13px}.modecopy small{font-size:11px;color:#8d9385}.radiodot{width:16px;height:16px;border-radius:50%;border:1px solid #c9cec3}.chosen .radiodot{border:5px solid #7b9753}.enginefoot{display:flex;justify-content:space-between;gap:8px;margin-top:14px;font-size:10px;letter-spacing:.07em;color:#8d9289}.enginefoot strong{color:#5f7750}.prompthead,.settingshead{margin-top:34px;border-top:1px solid #e6e9e2;padding-top:26px}.promptbox{border:1px solid #dde1d9;border-radius:4px;margin-top:19px;padding:13px;background:#fafbf9}.promptbox label{font-size:10px;letter-spacing:.12em;font-weight:800;color:#7a8273}.promptbox textarea{display:block;resize:vertical;min-height:150px;width:100%;border:0;background:transparent;outline:none!important;padding:12px 0;line-height:1.65;font-size:13px;color:#222}.promptbox textarea::placeholder{color:#a5aa9f}.promptfooter{display:flex;justify-content:space-between;gap:8px;color:#999e96;font-size:10px}.settinglabel{margin:21px 0 12px;display:flex;justify-content:space-between;align-items:center;gap:10px}.settinglabel strong{font-size:12px}.settinglabel small{font-size:11px;color:#979d90}.settinglabel.spaced{margin-top:23px}.ratios{display:grid;grid-template-columns:repeat(5,1fr);gap:7px}.ratios button{height:69px;border:1px solid #e3e5dd;background:#fafbf9;border-radius:4px;display:flex;align-items:center;justify-content:center;gap:8px;flex-direction:column;font-size:10px;color:#7f8778}.ratios button.active,.choicegrid button.selected{border-color:#7e9656;background:#f1f6e8;color:#3e5736}.ratioicon{height:19px;max-width:31px;max-height:26px;width:auto;min-width:11px;border:1.5px solid currentColor;background:#e5e8df;display:block}.ratios button.active .ratioicon{background:#cfdfa9}.choicegrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}.choicegrid button{min-width:0;text-align:left;border:1px solid #e3e5dd;background:#fafbf9;border-radius:4px;padding:13px 10px;display:flex;flex-direction:column;gap:6px}.choicegrid button strong{font-size:12px}.choicegrid button span{font-size:10px;color:#91968c;white-space:nowrap}.dimensions{display:flex;align-items:center;justify-content:space-between;margin-top:12px;color:#9aa091;font-size:9px;letter-spacing:.08em}.dimensions strong{color:#526a42;font-size:11px}.qualitynote{font-size:11px;line-height:1.5;color:#93998c;margin:14px 0 0}.submitrow{margin-top:27px}.generate{width:100%;border:0;background:#202a1c;color:#ecf5de;display:flex;justify-content:space-between;align-items:center;border-radius:4px;padding:19px 19px 19px 23px;letter-spacing:.11em;font-weight:800;font-size:12px;transition:background .2s}.generate:hover:not(:disabled){background:#394b2b}.generate:disabled{opacity:.55;cursor:not-allowed}.generatearrow{font-size:22px;font-weight:400}.stop{border:0;background:transparent;color:#7b8275;margin-top:10px;padding:9px;font-size:11px}.error{color:#a02e24;line-height:1.5;font-size:12px}
+  .canvasarea{min-width:0}.canvashead{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:5px 0 18px;border-bottom:1px solid #dcded5;font-size:11px;letter-spacing:.11em}.canvashead>div{display:flex;gap:12px}.canvasmeta{color:#94998d;font-size:10px}.canvas{background:#e9eae3;border:1px solid #e0e2db;margin-top:17px;min-height:560px;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative}.canvas.hasimage{background:#20231e}.heroimage{max-width:100%;max-height:760px;width:auto;height:auto;display:block;object-fit:contain}.empty{text-align:center;width:100%;min-height:560px;display:flex;flex-direction:column;justify-content:center;align-items:center;padding:35px}.emptyart{position:relative;width:178px;height:178px;margin-bottom:35px}.artframe{width:120px;height:120px;position:absolute;border:1px solid #b6c2a7;transform:rotate(-13deg);left:25px;top:25px}.artframe.two{transform:rotate(14deg);border-color:#c4c9bb}.artcircle{position:absolute;width:76px;height:76px;border:1px solid #9aaa8d;border-radius:50%;left:47px;top:46px}.emptyart span{position:absolute;left:70px;top:61px;color:#91a777;font-size:39px}.empty h2{font-size:clamp(24px,2.5vw,35px);letter-spacing:-.04em;line-height:1.18;font-weight:550;margin:0}.empty p{font-size:13px;color:#92998d;margin-top:18px}.underbar,.resultbar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:18px 2px;color:#999e92;font-size:10px;letter-spacing:.1em}.resultbar{flex-wrap:wrap;border-bottom:1px solid #dfe2d8}.resultinfo{display:flex;gap:14px;align-items:center;flex-wrap:wrap}.resultinfo strong{color:#526b43;font-size:10px}.download{background:#202a1c;color:#fff;text-decoration:none;padding:12px 14px;border-radius:3px;font-size:10px;font-weight:800}.download span{font-size:17px;margin-left:15px}.resultprompt{display:flex;align-items:start;gap:14px;padding:17px 0;font-size:11px}.resultprompt>span{color:#899082;font-weight:800;font-size:10px;letter-spacing:.1em}.resultprompt p{margin:0;flex:1;line-height:1.6;color:#60695b}.resultprompt button{border:0;background:none;color:#526b43;font-size:10px;font-weight:800}.loadingmark{display:flex;gap:8px;margin-bottom:28px}.loadingmark span{width:15px;height:15px;border-radius:50%;background:#98ae81;animation:pulse 1.5s infinite}.loadingmark span:nth-child(2){animation-delay:.2s}.loadingmark span:nth-child(3){animation-delay:.4s}@keyframes pulse{0%,80%,100%{opacity:.25;transform:scale(.75)}40%{opacity:1;transform:scale(1)}}.loadline{width:min(280px,80%);height:3px;background:#d6dbc9;overflow:hidden;margin:10px 0 22px}.loadline div{height:100%;background:#7c965c;width:28%;animation:travel 2s ease-in-out infinite alternate}@keyframes travel{from{transform:translateX(-100%)}to{transform:translateX(370%)}}.loading small{font-size:11px;color:#9aa18e;line-height:1.6}.historyhead{display:flex;justify-content:space-between;margin-top:20px;font-size:10px;letter-spacing:.13em;font-weight:700}.historyhead span{color:#9ca195}.gallery{display:flex;gap:10px;overflow-x:auto;padding:14px 0}.gallery button{padding:0;border:3px solid transparent;width:90px;height:90px;flex-shrink:0;background:#dfe1d8}.gallery button.current{border-color:#769252}.gallery img{width:100%;height:100%;object-fit:cover}
+  footer{display:flex;justify-content:space-between;gap:12px;border-top:1px solid #dce0d5;padding:20px 44px;color:#9ba094;font-size:9px;letter-spacing:.13em}
+  @media(max-width:1180px){.content{padding:40px 26px 65px}.layout{grid-template-columns:minmax(310px,380px) minmax(0,1fr);gap:18px}.controls{padding:22px 19px}.canvas,.empty{min-height:470px}.topbar{padding:0 26px}}
+  @media(max-width:900px){.layout{grid-template-columns:1fr}.controls{max-width:none}.canvas,.empty{min-height:430px}.introcorner{display:none}.content{padding:33px 22px 65px}}
+  @media(max-width:560px){.rail{width:45px}.rail .brand{font-size:30px}.topbar{height:60px;padding:0 15px}.topright{font-size:9px}.breadcrumb{font-size:9px;gap:7px}.content{padding:26px 13px 50px}.intro{margin-bottom:27px}.intro h1{font-size:38px}.controls{padding:18px 14px}.mode{gap:10px}.modeicon{width:37px;height:37px}.modecopy small{font-size:10px}.choicegrid button{padding:10px 7px}.choicegrid button span{font-size:9px}.ratios{gap:4px}.canvas,.empty{min-height:340px}.emptyart{transform:scale(.7);margin-bottom:0}.empty h2{font-size:24px}.canvasmeta{font-size:8px}footer{padding:18px 15px;flex-wrap:wrap}footer span:nth-child(2){display:none}}
 </style>
