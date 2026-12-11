@@ -9,6 +9,7 @@ app = modal.App("gen-flux")
 cache = modal.Volume.from_name("gen-hf-cache", create_if_missing=True)
 runtime = (
     modal.Image.debian_slim(python_version="3.11")
+    .apt_install("git")
     .pip_install(
         "torch", "git+https://github.com/huggingface/diffusers.git",
         "transformers", "accelerate", "safetensors",
