@@ -4,8 +4,6 @@ import io
 import os
 import secrets
 import modal
-from fastapi import FastAPI, Header, HTTPException
-from pydantic import BaseModel, Field
 
 app = modal.App("gen-flux")
 image = modal.Image.debian_slim(python_version="3.11").pip_install("torch", "diffusers>=0.35", "transformers", "accelerate", "safetensors", "fastapi", "pydantic", "pillow").env({"HF_HOME":"/cache/huggingface"})
@@ -31,13 +29,16 @@ class Generator:
         output.save(buffer,format="JPEG",quality=85,optimize=True)
         return {"image":base64.b64encode(buffer.getvalue()).decode("ascii"),"seed":seed}
 
-class GenerateRequest(BaseModel):
-    prompt: str = Field(min_length=1,max_length=2000)
-    aspect: str = "square"
-
 @app.function(image=image, secrets=[modal.Secret.from_name("gen-api")], timeout=300)
 @modal.asgi_app()
 def api():
+    from fastapi import FastAPI, Header, HTTPException
+    from pydantic import BaseModel, Field
+
+    class GenerateRequest(BaseModel):
+        prompt: str = Field(min_length=1, max_length=2000)
+        aspect: str = "square"
+
     service = FastAPI()
     worker = Generator()
     @service.post("/generate")
