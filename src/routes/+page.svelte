@@ -197,11 +197,11 @@
           {#if selected && !generating}
             <div class="resultbar">
               <div class="resultinfo"><span class="successdot"></span><strong>RENDER COMPLETE</strong><span>{selected.width} × {selected.height}</span><span>{selected.model}</span></div>
-              <a class="download" href={selected.image} download={'gen-' + selected.seed + '.png'}>DOWNLOAD PNG <span>↗</span></a>
+              <a class="download" href={selected.image} download={'gen-' + selected.seed + '.jpg'}>DOWNLOAD JPG <span>↗</span></a>
             </div>
             <div class="resultprompt"><span>PROMPT</span><p>{selected.prompt}</p><button type="button" onclick={() => usePrompt(selected)}>REUSE ↗</button></div>
           {:else}
-            <div class="underbar"><span>CREATIVE COMPUTE / AWS × MODAL</span><span>PNG OUTPUT</span></div>
+            <div class="underbar"><span>CREATIVE COMPUTE / AWS × MODAL</span><span>JPEG OUTPUT</span></div>
           {/if}
           {#if results.length > 1}
             <div class="historyhead">RECENT CREATIONS <span>THIS SESSION</span></div>
