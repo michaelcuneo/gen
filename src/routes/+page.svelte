@@ -29,6 +29,10 @@
   let quality = $state<Quality>('standard');
   let generating = $state(false);
   let jobStatus = $state('');
+  let progressStage = $state('queued');
+  let progressPercent = $state<number | null>(null);
+  let progressStep = $state(0);
+  let progressTotal = $state(0);
   let error = $state('');
   let results = $state<Result[]>([]);
   let active = $state(0);
@@ -46,6 +50,10 @@
     cancelled = false;
     error = '';
     jobStatus = 'Submitting generation';
+    progressStage = 'queued';
+    progressPercent = null;
+    progressStep = 0;
+    progressTotal = 0;
     const settings = {prompt:prompt.trim(),mode,aspect,resolution,quality};
     try {
       stopController = new AbortController();
@@ -64,6 +72,11 @@
         });
         const progress = await response.json();
         if (!response.ok) throw new Error(progress.error || 'Could not check generation status');
+        progressStage = String(progress.stage || 'queued');
+        if (typeof progress.percent === 'number') progressPercent = progress.percent;
+        if (typeof progress.step === 'number') progressStep = progress.step;
+        if (typeof progress.total === 'number') progressTotal = progress.total;
+        jobStatus = typeof progress.message === 'string' ? progress.message : 'Waiting for GPU worker';
         if (progress.status === 'failed') throw new Error(progress.error || 'Image generation failed');
         if (progress.status === 'completed') {
           if (!progress.image) throw new Error('Generator returned an empty image');
@@ -79,7 +92,7 @@
           jobStatus = 'Complete';
           break;
         }
-        jobStatus = 'Generating on GPU · ' + (progress.status === 'queued' ? 'queued' : 'processing');
+
       }
     } catch (cause) {
       if (!cancelled) error = cause instanceof Error ? cause.message : 'Generation failed';
@@ -180,9 +193,16 @@
               <div class="empty loading" role="status" aria-live="polite">
                 <div class="loadingmark"><span></span><span></span><span></span></div>
                 <h2>Making it real<span class="ellipsis">…</span></h2>
+                <div class="progressphase">{progressStage === 'queued' ? 'WAITING FOR GPU' : progressStage === 'preparing' ? 'PREPARING MODEL' : progressStage === 'rendering' ? 'RENDERING IMAGE' : progressStage === 'finalizing' ? 'FINISHING IMAGE' : 'PROCESSING'}</div>
                 <p>{jobStatus}</p>
-                <div class="loadline"><div></div></div>
-                <small>Model startup and rendering happen on Modal. You can keep this page open.</small>
+                {#if progressPercent !== null}
+                  <div class="progressnumber">{progressPercent}%</div>
+                  <progress class="realprogress" max="100" value={progressPercent} aria-label="Image rendering progress">{progressPercent}%</progress>
+                  <small>{progressTotal ? `${progressStep} of ${progressTotal} diffusion steps` : 'Finalising image'}</small>
+                {:else}
+                  <div class="loadline"><div></div></div>
+                  <small>Waiting for the model to load. Progress will appear when rendering starts.</small>
+                {/if}
               </div>
             {:else if selected}
               <img class="heroimage" src={selected.image} alt={selected.prompt}/>
@@ -227,4 +247,56 @@
   @media(max-width:1180px){.content{padding:40px 26px 65px}.layout{grid-template-columns:minmax(310px,380px) minmax(0,1fr);gap:18px}.controls{padding:22px 19px}.canvas,.empty{min-height:470px}.topbar{padding:0 26px}}
   @media(max-width:900px){.layout{grid-template-columns:1fr}.controls{max-width:none}.canvas,.empty{min-height:430px}.introcorner{display:none}.content{padding:33px 22px 65px}}
   @media(max-width:560px){.rail{width:45px}.rail .brand{font-size:30px}.topbar{height:60px;padding:0 15px}.topright{font-size:9px}.breadcrumb{font-size:9px;gap:7px}.content{padding:26px 13px 50px}.intro{margin-bottom:27px}.intro h1{font-size:38px}.controls{padding:18px 14px}.mode{gap:10px}.modeicon{width:37px;height:37px}.modecopy small{font-size:10px}.choicegrid button{padding:10px 7px}.choicegrid button span{font-size:9px}.ratios{gap:4px}.canvas,.empty{min-height:340px}.emptyart{transform:scale(.7);margin-bottom:0}.empty h2{font-size:24px}.canvasmeta{font-size:8px}footer{padding:18px 15px;flex-wrap:wrap}footer span:nth-child(2){display:none}}
+</style>
+<style>
+  .progressphase{font-size:10px;font-weight:800;letter-spacing:.18em;color:#71885c;margin:20px 0 0}
+  .progressnumber{font-size:clamp(48px,7vw,80px);font-weight:650;letter-spacing:-.07em;color:#526d43;line-height:1.1;margin:8px 0 20px}
+  .realprogress{appearance:none;width:min(330px,90%);height:8px;border:0;border-radius:10px;background:#d4d9cd;overflow:hidden;margin-bottom:14px}
+  .realprogress::-webkit-progress-bar{background:#d4d9cd;border-radius:10px}
+  .realprogress::-webkit-progress-value{background:#7e9c55;border-radius:10px;transition:width .4s ease}
+  .realprogress::-moz-progress-bar{background:#7e9c55;border-radius:10px}
+  @media (max-width:700px) {
+    .app{display:block}
+    .rail{position:relative;width:100%;height:54px;flex-direction:row;padding:0 18px;justify-content:space-between}
+    .railword{writing-mode:horizontal-tb;margin:0;font-size:9px}
+    .railend{font-size:9px}
+    .brand{font-size:30px}
+    .topbar{height:46px;padding:0 15px}
+    .content{padding:24px 14px 45px}
+    .intro{margin-bottom:22px}
+    .intro h1{font-size:clamp(34px,9vw,46px);line-height:1.04}
+    .intro p{font-size:12px}
+    .layout{display:flex;flex-direction:column;gap:24px}
+    .controls,.canvasarea{width:100%;min-width:0}
+    .controls{padding:18px 15px 22px}
+    .modes{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+    .mode{padding:12px 7px;min-width:0;flex-direction:column;align-items:flex-start;gap:7px;min-height:105px}
+    .modeicon{height:30px;width:30px;font-size:21px}
+    .modecopy{min-width:0}
+    .modecopy strong{font-size:11px}
+    .modecopy small{font-size:9px;line-height:1.3;overflow-wrap:anywhere}
+    .radiodot{position:absolute;visibility:hidden}
+    .enginefoot{margin-top:12px}
+    .prompthead,.settingshead{margin-top:23px;padding-top:20px}
+    .promptbox textarea{min-height:115px;font-size:16px}
+    .ratios button{min-width:0;height:62px}
+    .choicegrid button{min-height:59px}
+    .generate{min-height:54px;touch-action:manipulation}
+    .canvas{min-height:300px}
+    .empty{min-height:300px;padding:22px 12px}
+    .emptyart{width:140px;height:140px;transform:scale(.72);margin:0 0 8px}
+    .canvashead{padding:5px 0 12px}
+    .canvasmeta{max-width:45%;text-align:right}
+    .heroimage{max-height:70svh}
+    .resultbar{align-items:flex-start}
+    .resultinfo{flex:1;gap:8px;font-size:9px}
+    .download{min-height:44px;display:flex;align-items:center}
+    .resultprompt{flex-wrap:wrap}
+    .resultprompt p{flex-basis:70%}
+    footer{padding:18px 16px}
+  }
+  @media (prefers-reduced-motion:reduce) {
+    .loadline div,.loadingmark span{animation:none}
+    .realprogress::-webkit-progress-value{transition:none}
+  }
 </style>
