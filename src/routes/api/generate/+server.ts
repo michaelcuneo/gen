@@ -2,9 +2,10 @@ import { json } from '@sveltejs/kit';
 import { Resource } from 'sst';
 import type { RequestHandler } from './$types';
 import { checkSameOrigin, takeSlot } from '$lib/server/security';
-import { recordJob } from '$lib/server/gallery';
+import { recordJob, ownedJob } from '$lib/server/gallery';
+import { getCreativeMemory, referenceImageUrl } from '$lib/server/creative';
 
-const modes = new Set(['design', 'photography', 'fast']);
+const modes = new Set(['design', 'photography', 'fast', 'edit']);
 const aspects = new Set(['square', 'landscape', 'portrait', 'wide', 'tall']);
 const resolutions = new Set(['small', 'medium', 'large', '4k', '6k', '8k']);
 const qualities = new Set(['draft', 'standard', 'high']);
@@ -20,13 +21,15 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   if (!body || typeof body !== 'object') {
     return json({ error: 'Invalid request.' }, { status: 400 });
   }
-  const { prompt, mode, aspect, resolution, quality } = body as Record<string, unknown>;
+  const { prompt, mode, aspect, resolution, quality, sourceId, useMemory } = body as Record<string, unknown>;
   if (
     typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000 ||
     typeof mode !== 'string' || !modes.has(mode) ||
     typeof aspect !== 'string' || !aspects.has(aspect) ||
     typeof resolution !== 'string' || !resolutions.has(resolution) ||
-    typeof quality !== 'string' || !qualities.has(quality)
+    typeof quality !== 'string' || !qualities.has(quality) ||
+    (useMemory !== undefined && typeof useMemory !== 'boolean') ||
+    (mode === 'edit' && (typeof sourceId !== 'string' || !/^fc-[A-Za-z0-9_-]{1,96}$/.test(sourceId)))
   ) {
     return json({ error: 'Invalid prompt or generation settings.' }, { status: 400 });
   }
@@ -36,7 +39,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   const token = Resource.ModalToken.value;
   if (!modal || !token) return json({ error: 'Modal is not configured.' }, { status: 503 });
 
-  // Atomic, persistent usage limits. One GPU submission consumes a quota slot.
+  let sourceUrl: string | undefined;
+  if (mode === 'edit') {
+    const source = await ownedJob(viewer, sourceId as string);
+    if (!source) return json({ error: 'Reference image not found.' }, { status: 404 });
+    sourceUrl = (await referenceImageUrl(viewer, sourceId as string)) || undefined;
+    if (!sourceUrl) return json({ error: 'Reference image not found.' }, { status: 404 });
+  }
+  let finalPrompt = prompt.trim();
+  if (useMemory === true) {
+    const notes = await getCreativeMemory(viewer);
+    if (notes) finalPrompt = 'Creative preferences (honour when compatible with the request): ' + notes + '\\n' + finalPrompt;
+  }
+    // Atomic, persistent usage limits. One GPU submission consumes a quota slot.
   const minute = await takeSlot(viewer.accountId, 'generate-60s', 3, 60);
   if (!minute.allowed) return json({ error: 'Too many generations. Try again shortly.', retryAfter: minute.reset }, { status: 429, headers: { 'retry-after': String(Math.max(1, minute.reset - Math.floor(Date.now() / 1000))) } });
   const daily = await takeSlot(viewer.accountId, 'generate-day', 30, 86400);
@@ -50,7 +65,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const response = await fetch(modal + '/submit', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
-      body: JSON.stringify({ prompt: prompt.trim(), mode, aspect, resolution, quality }),
+      body: JSON.stringify({ prompt: finalPrompt, mode, aspect, resolution, quality, ...(sourceUrl ? { source_url: sourceUrl } : {}) }),
       signal: AbortSignal.timeout(20000)
     });
     if (!response.ok) {
@@ -60,7 +75,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     const result = await response.json() as { id?: string; status?: string };
     if (!result.id) throw new Error('No job ID returned');
     await recordJob(viewer, result.id, {
-      prompt: prompt.trim(), mode, aspect, resolution, quality
+      prompt: prompt.trim(), mode, aspect, resolution, quality,
+      ...(mode === 'edit' ? { sourceId: sourceId as string } : {})
     });
     return json({ id: result.id, status: result.status ?? 'queued' }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
