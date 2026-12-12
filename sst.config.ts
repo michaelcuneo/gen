@@ -14,6 +14,7 @@ export default $config({
     const token = new sst.Secret("ModalToken");
 
     const sessionKey = new sst.Secret("SessionKey");
+    const mailFrom = new sst.Secret("MailFrom");
     const accounts = new sst.aws.Dynamo("GenAccounts", {
       fields: { pk: "string" },
       primaryIndex: { hashKey: "pk" },
@@ -35,7 +36,8 @@ export default $config({
     });
 
     const web = new sst.aws.SvelteKit("GenWeb", {
-      link: [url, token, sessionKey, accounts, limits, gallery, images],
+      link: [url, token, sessionKey, mailFrom, accounts, limits, gallery, images],
+      permissions: [{ actions: ["ses:SendEmail"], resources: ["*"] }],
       server: { timeout: "60 seconds" },
       dev: { command: "npm run dev -- --host 0.0.0.0", autostart: true },
       ...( $app.stage === "production"
