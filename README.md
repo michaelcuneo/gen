@@ -10,7 +10,9 @@ SvelteKit 5 creative image studio on AWS (SST v4), with three GPU-powered image 
 | Photography | L40S / FLUX.2 Klein 4B | Photography and realistic rendering |
 | Fast | L40S / FLUX.1 Schnell | Quick concept exploration |
 
-The UI supports 1:1, 4:3, 3:4, 16:9 and 9:16 canvases, three resolutions (approximately 0.4/0.8/1.3 MP), quality presets, JPEG downloads, and an authenticated per-account gallery.
+The UI supports 1:1, 4:3, 3:4, 16:9 and 9:16 canvases, native small/medium/large renders and 4K, 6K and 8K exports, quality presets, JPEG downloads, and an authenticated per-account gallery. Default settings are Design, High quality, 16:9 and 8K export.
+
+**Resolution:** 4K, 6K and 8K are **upscaled export dimensions**, not native generative detail. For these options, a 1536-pixel-long-edge native model render is enlarged with Pillow Lanczos before JPEG encoding. At 16:9 the output dimensions are 3840 × 2160, 5760 × 3248 (16-aligned), and 7680 × 4320. These higher-resolution JPEGs can exceed AWS Lambda/API response limits; S3-first delivery rather than base64 response is recommended before relying on 6K/8K in production.
 
 **Quality:** Design presets use 16, 28 and 40 inference steps. Photography and Fast use 2, 3 and 4 steps, respectively. Distilled models are intentionally fast, so these settings may have a subtler visible effect than resolution.
 
