@@ -38,9 +38,10 @@ export const POST: RequestHandler = async ({ request, locals }) => {
 
   // Atomic, persistent usage limits. One GPU submission consumes a quota slot.
   const minute = await takeSlot(viewer.accountId, 'generate-60s', 3, 60);
+  if (!minute.allowed) return json({ error: 'Too many generations. Try again shortly.', retryAfter: minute.reset }, { status: 429, headers: { 'retry-after': String(Math.max(1, minute.reset - Math.floor(Date.now() / 1000))) } });
   const daily = await takeSlot(viewer.accountId, 'generate-day', 30, 86400);
-  if (!minute.allowed || !daily.allowed) {
-    const reset = !minute.allowed ? minute.reset : daily.reset;
+  if (!daily.allowed) {
+    const reset = daily.reset;
     return json({ error: 'Generation limit reached. Try again after the limit resets.', retryAfter: reset }, {
       status: 429, headers: { 'retry-after': String(Math.max(1, reset - Math.floor(Date.now() / 1000))) }
     });
