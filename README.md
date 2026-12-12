@@ -9,6 +9,7 @@ SvelteKit 5 creative image studio on AWS (SST v4), with three GPU-powered image 
 | Design | H100 / Qwen-Image-2512 | Graphic composition and typography |
 | Photography | L40S / FLUX.2 Klein 4B | Photography and realistic rendering |
 | Fast | L40S / FLUX.1 Schnell | Quick concept exploration |
+| Reinterpret | H100 / Qwen-Image-Edit-2511 | Edit an existing image from your private gallery |
 
 The UI supports 1:1, 4:3, 3:4, 16:9 and 9:16 canvases, native small/medium/large renders and 4K, 6K and 8K exports, quality presets, JPEG downloads, and an authenticated per-account gallery. Default settings are Design, High quality, 16:9 and 8K export.
 
@@ -92,6 +93,25 @@ There is no public registration, password reset, or administrative invitation da
 - `GET /api/gallery`: authenticated list with short-lived image links.
 - `/gallery`: responsive signed-in gallery.
 - Completed jobs are saved on status polling; reopening the gallery attempts to recover interrupted pending jobs. There is no independent worker reconciliation yet; implement this before promising guaranteed completion persistence when users close the browser entirely.
+
+## Creative memory and reinterpretation
+
+- **Creative memory:** each signed-in account can save up to 1,500 characters of art direction and choose whether to use it. When enabled, the server includes those notes and up to four recent prompts from the same account as context. The current prompt takes priority. This is explicit context reuse, not a trained or continuously learning model.
+- **Reinterpret:** open an image from `/gallery`, select **Reinterpret image**, and write instructions for the change. The studio selects the Edit model and uses the private S3 original as its visual reference.
+- The server verifies the original generation's owner, signs its exact account-scoped S3 object URL for a short period, and passes that URL to the Modal Edit worker. Unrelated accounts cannot browse or reference another account's images.
+- Reinterpretations save their `sourceId` with the new prompt and image record, enabling lineage across generations.
+- The Edit model is a separate, substantial H100 download and may have a cold start. Edits are billed as generation jobs and count against the same rate limits.
+- **Current limitation:** all three image modes return base64 image data through the SvelteKit endpoint. Large 6K/8K images may exceed Lambda response limits. Test smaller outputs first; direct GPU-to-S3 delivery remains required for robust high-resolution workflows.
+
+### Invite an additional user
+
+After deploying the SST dev resources and configuring SES, invite an account with:
+
+```sh
+npx sst shell --stage dev -- node scripts/create-user.mjs person@example.com
+```
+
+For the live production site, use `--stage production`. This action must be run with AWS credentials with access to the target stage. Email sign-in codes require a verified SES sender and, if the account is sandboxed, a verified recipient. **Do not commit private email addresses as seed data.**
 
 ## AWS / SST setup
 
