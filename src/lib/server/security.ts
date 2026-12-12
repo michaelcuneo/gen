@@ -157,3 +157,22 @@ export async function takeSlot(owner: string, scope: string, limit: number, seco
     throw cause;
   }
 }
+
+/** Refund a reservation when the mail provider explicitly rejects a send. */
+export async function refundSlot(owner: string, scope: string, seconds: number) {
+  const now = Math.floor(Date.now() / 1000);
+  const windowStart = Math.floor(now / seconds) * seconds;
+  const pk = owner + '#' + scope + '#' + windowStart;
+  try {
+    await db.send(new UpdateItemCommand({
+      TableName: Resource.GenLimits.name,
+      Key: { pk: { S: pk } },
+      UpdateExpression: 'ADD #count :minusOne',
+      ConditionExpression: 'attribute_exists(pk) AND #count > :zero',
+      ExpressionAttributeNames: { '#count': 'requests' },
+      ExpressionAttributeValues: { ':minusOne': { N: '-1' }, ':zero': { N: '0' } }
+    }));
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'ConditionalCheckFailedException')) throw error;
+  }
+}
