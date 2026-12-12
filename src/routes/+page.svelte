@@ -128,7 +128,7 @@
   <div class="workspace">
     <header class="topbar">
       <div class="breadcrumb"><span>WORKSPACE</span><span class="slash">/</span><strong>Image generation</strong></div>
-      <div class="topright"><span class="indicator"></span> GEN ENGINE <span class="version">/ 01</span></div>
+      <div class="topright"><span class="indicator"></span><a href="/gallery" class="gallerylink">MY GALLERY ↗</a><form method="POST" action="/logout"><button class="signout" type="submit">SIGN OUT</button></form></div>
     </header>
     <div class="content">
       <div class="intro">
@@ -264,7 +264,7 @@
   .realprogress::-webkit-progress-bar{background:#d4d9cd;border-radius:10px}
   .realprogress::-webkit-progress-value{background:#7e9c55;border-radius:10px;transition:width .4s ease}
   .realprogress::-moz-progress-bar{background:#7e9c55;border-radius:10px}
-  @media (max-width:700px) {
+  @media (max-width:700px) {\n    .topright{gap:8px}.gallerylink,.signout{font-size:9px}
     .app{display:block}
     .rail{position:relative;width:100%;height:54px;flex-direction:row;padding:0 18px;justify-content:space-between}
     .railword{writing-mode:horizontal-tb;margin:0;font-size:9px}
@@ -309,7 +309,7 @@
     .realprogress::-webkit-progress-value{transition:none}
   }
 
-  .mobileprogress{display:none;margin-top:14px;padding:12px;background:#f3f6ed;border:1px solid #d7dfcb;border-radius:4px}
+.gallerylink{color:#3b5830;text-decoration:none;font-size:10px;letter-spacing:.1em;font-weight:800;white-space:nowrap}.signout{border:0;background:none;font:inherit;font-size:10px;letter-spacing:.1em;color:#7d8574;font-weight:800;cursor:pointer;white-space:nowrap}.topright{gap:14px}.mobileprogress{display:none;margin-top:14px;padding:12px;background:#f3f6ed;border:1px solid #d7dfcb;border-radius:4px}
   .mobileprogressline{display:flex;justify-content:space-between;gap:15px;color:#566949;font-size:11px;line-height:1.4;margin-bottom:10px}
   .mobileprogressline span{white-space:nowrap;font-weight:800}
   .mobileprogress progress{width:100%;height:8px;accent-color:#799851}
