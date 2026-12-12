@@ -181,7 +181,17 @@
           {#if mode !== 'design'}<p class="qualitynote">Distilled FLUX models are optimised for a small number of steps. Resolution has a larger impact than quality presets.</p>{/if}
           <div class="submitrow">
             <button class="generate" type="button" onclick={generate} disabled={!prompt.trim() || generating}><span>{generating ? 'CREATING IMAGE' : 'GENERATE IMAGE'}</span><span class="generatearrow">{generating ? '◌' : '↗'}</span></button>
-            {#if generating}<button class="stop" type="button" onclick={stop}>Stop watching</button>{/if}
+            {#if generating}
+              <div class="mobileprogress" role="status" aria-live="polite">
+                <div class="mobileprogressline"><strong>{jobStatus}</strong><span>{progressPercent !== null ? progressPercent + '%' : 'Preparing'}</span></div>
+                {#if progressPercent !== null}
+                  <progress max="100" value={progressPercent} aria-label="Rendering progress">{progressPercent}%</progress>
+                {:else}
+                  <div class="mobileindeterminate" aria-hidden="true"><span></span></div>
+                {/if}
+              </div>
+              <button class="stop" type="button" onclick={stop}>Stop watching</button>
+            {/if}
           </div>
           {#if error}<p class="error" role="alert">{error}</p>{/if}
         </section>
@@ -298,4 +308,12 @@
     .loadline div,.loadingmark span{animation:none}
     .realprogress::-webkit-progress-value{transition:none}
   }
+
+  .mobileprogress{display:none;margin-top:14px;padding:12px;background:#f3f6ed;border:1px solid #d7dfcb;border-radius:4px}
+  .mobileprogressline{display:flex;justify-content:space-between;gap:15px;color:#566949;font-size:11px;line-height:1.4;margin-bottom:10px}
+  .mobileprogressline span{white-space:nowrap;font-weight:800}
+  .mobileprogress progress{width:100%;height:8px;accent-color:#799851}
+  .mobileindeterminate{width:100%;height:6px;background:#d7decf;overflow:hidden}
+  .mobileindeterminate span{display:block;width:30%;height:100%;background:#799851;animation:travel 2s ease-in-out infinite alternate}
+  @media(max-width:900px){.mobileprogress{display:block}}
 </style>
