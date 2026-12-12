@@ -1,12 +1,12 @@
-import { createHash, randomBytes, scrypt as scryptCallback, timingSafeEqual } from 'node:crypto';
-import { promisify } from 'node:util';
+import { createHash, createHmac, randomInt, timingSafeEqual } from 'node:crypto';
 import { SignJWT, jwtVerify } from 'jose';
 import { Resource } from 'sst';
-import { DynamoDBClient, GetItemCommand, UpdateItemCommand } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, GetItemCommand, PutItemCommand, UpdateItemCommand, DeleteItemCommand } from '@aws-sdk/client-dynamodb';
 import type { Cookies } from '@sveltejs/kit';
+import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
 
 const db = new DynamoDBClient({});
-const scrypt = promisify(scryptCallback);
+const ses = new SESv2Client({});
 const cookieName = 'gen_session';
 const loginTTL = 60 * 60 * 24 * 7;
 
@@ -23,19 +23,74 @@ function key() {
   return new TextEncoder().encode(secret);
 }
 
-export async function hashPassword(password: string): Promise<string> {
-  const salt = randomBytes(16);
-  const derived = await scrypt(password, salt, 64) as Buffer;
-  return 'scrypt:' + salt.toString('hex') + ':' + derived.toString('hex');
+const codeTTL = 10 * 60;
+const codeKey = (email: string) => 'CODE#' + accountKey(email);
+function codeDigest(email: string, code: string): string {
+  return createHmac('sha256', key()).update(normaliseEmail(email) + ':' + code).digest('hex');
 }
-export async function checkPassword(password: string, stored: string): Promise<boolean> {
-  const parts = stored.split(':');
-  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
-  const salt = Buffer.from(parts[1], 'hex');
-  const expected = Buffer.from(parts[2], 'hex');
-  if (salt.length !== 16 || expected.length !== 64) return false;
-  const actual = await scrypt(password, salt, 64) as Buffer;
-  return timingSafeEqual(actual, expected);
+
+export async function sendLoginCode(email: string) {
+  const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
+  const now = Math.floor(Date.now() / 1000);
+  // A new code replaces the previous code, with a fixed ten-minute expiry.
+  await db.send(new PutItemCommand({
+    TableName: Resource.GenAccounts.name,
+    Item: {
+      pk: { S: codeKey(email) },
+      digest: { S: codeDigest(email, code) },
+      attempts: { N: '0' },
+      expiresAt: { N: String(now + codeTTL) }
+    }
+  }));
+  const from = Resource.MailFrom.value;
+  if (!from) throw new Error('MailFrom is not configured');
+  await ses.send(new SendEmailCommand({
+    FromEmailAddress: from,
+    Destination: { ToAddresses: [email] },
+    Content: {
+      Simple: {
+        Subject: { Data: 'Your Gen sign-in code', Charset: 'UTF-8' },
+        Body: {
+          Text: { Data: 'Your Gen sign-in code is ' + code + '. It expires in 10 minutes. If you did not request this, you can ignore this message.', Charset: 'UTF-8' },
+          Html: { Data: '<div style="font-family:Arial,sans-serif;max-width:500px;padding:30px"><h1>Gen.</h1><p>Enter this code to sign in:</p><p style="font-size:36px;font-weight:700;letter-spacing:8px">' + code + '</p><p>This code expires in 10 minutes.</p><p>If you did not request this, ignore this email.</p></div>', Charset: 'UTF-8' }
+        }
+      }
+    }
+  }));
+}
+
+export async function consumeLoginCode(email: string, code: string): Promise<boolean> {
+  const now = Math.floor(Date.now() / 1000);
+  // Serialise attempts using a single conditional write. The successful attempt
+  // consumes the digest atomically, preventing a second login with the same code.
+  const digest = codeDigest(email, code);
+  try {
+    await db.send(new UpdateItemCommand({
+      TableName: Resource.GenAccounts.name,
+      Key: { pk: { S: codeKey(email) } },
+      ConditionExpression: 'attribute_exists(pk) AND expiresAt > :now AND attempts < :max AND digest = :digest',
+      UpdateExpression: 'REMOVE digest SET attempts = :max',
+      ExpressionAttributeValues: {
+        ':now': { N: String(now) }, ':max': { N: '5' }, ':digest': { S: digest }
+      }
+    }));
+    return true;
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'ConditionalCheckFailedException')) throw error;
+  }
+  // Wrong codes consume an attempt. No digest is returned to the client.
+  try {
+    await db.send(new UpdateItemCommand({
+      TableName: Resource.GenAccounts.name,
+      Key: { pk: { S: codeKey(email) } },
+      ConditionExpression: 'attribute_exists(pk) AND expiresAt > :now AND attempts < :max AND attribute_exists(digest)',
+      UpdateExpression: 'ADD attempts :one',
+      ExpressionAttributeValues: { ':now': { N: String(now) }, ':max': { N: '5' }, ':one': { N: '1' } }
+    }));
+  } catch (error) {
+    if (!(error instanceof Error && error.name === 'ConditionalCheckFailedException')) throw error;
+  }
+  return false;
 }
 
 export async function account(email: string) {
@@ -45,8 +100,8 @@ export async function account(email: string) {
     ConsistentRead: true
   }));
   const item = response.Item;
-  if (!item?.email?.S || !item?.passwordHash?.S || item.disabled?.BOOL) return null;
-  return { email: item.email.S, passwordHash: item.passwordHash.S, sessionVersion: Number(item.sessionVersion?.N || '1') };
+  if (!item?.email?.S || item.disabled?.BOOL) return null;
+  return { email: item.email.S, sessionVersion: Number(item.sessionVersion?.N || '1') };
 }
 
 export type Viewer = { email: string; accountId: string };
