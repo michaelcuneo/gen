@@ -46,14 +46,19 @@ export const POST: RequestHandler = async ({ request, locals }) => {
     sourceUrl = (await referenceImageUrl(viewer, sourceId as string)) || undefined;
     if (!sourceUrl) return json({ error: 'Reference image not found.' }, { status: 404 });
   }
-  let finalPrompt = prompt.trim();
-  if (useMemory === true) {
+  const originalPrompt = prompt.trim();
+  let finalPrompt = originalPrompt;
+  if (useMemory === true && originalPrompt.length < 1900) {
     const notes = await getCreativeMemory(viewer);
-    if (notes) finalPrompt = 'Creative preferences (honour when compatible with the request): ' + notes + '\n' + finalPrompt;
-    const previous = await getRecentCreativePrompts(viewer);
-    if (previous.length) finalPrompt = 'Prior ideas from this account (context only; current request takes priority): ' + previous.join(' | ') + '\n' + finalPrompt;
+    const recent = await getRecentCreativePrompts(viewer);
+    const context = [
+      ...(notes ? ['Creative preferences: ' + notes] : []),
+      ...(recent.length ? ['Earlier ideas (context only): ' + recent.join(' | ')] : [])
+    ].join('\n');
+    // Preserve the complete user instruction; truncate optional context instead.
+    const room = Math.max(0, 2000 - originalPrompt.length - 2);
+    if (context && room > 0) finalPrompt = context.slice(0, room) + '\n\n' + originalPrompt;
   }
-  finalPrompt = finalPrompt.slice(0, 2000);
   // Atomic, persistent usage limits. One GPU submission consumes a quota slot.
   const minute = await takeSlot(viewer.accountId, 'generate-60s', 3, 60);
   if (!minute.allowed) return json({ error: 'Too many generations. Try again shortly.', retryAfter: minute.reset }, { status: 429, headers: { 'retry-after': String(Math.max(1, minute.reset - Math.floor(Date.now() / 1000))) } });
