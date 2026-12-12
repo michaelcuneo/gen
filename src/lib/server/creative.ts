@@ -1,5 +1,5 @@
 import { Resource } from 'sst';
-import { DynamoDBClient, GetItemCommand, PutItemCommand } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, GetItemCommand, PutItemCommand, QueryCommand } from '@aws-sdk/client-dynamodb';
 import { S3Client, GetObjectCommand, HeadObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Viewer } from './security';
@@ -30,6 +30,25 @@ export async function saveCreativeMemory(viewer: Viewer, notes: string): Promise
       updatedAt: { S: new Date().toISOString() }
     }
   }));
+}
+
+
+/** Opt-in style context from the user's latest gallery prompts, not from other accounts. */
+export async function getRecentCreativePrompts(viewer: Viewer): Promise<string[]> {
+  const response = await db.send(new QueryCommand({
+    TableName: Resource.GenGallery.name,
+    KeyConditionExpression: 'pk = :owner AND begins_with(sk, :prefix)',
+    ExpressionAttributeValues: {
+      ':owner': { S: viewer.accountId },
+      ':prefix': { S: 'IMAGE#' }
+    },
+    ScanIndexForward: false,
+    Limit: 4,
+    ProjectionExpression: 'prompt'
+  }));
+  return (response.Items || []).flatMap((item) =>
+    item.prompt?.S ? [item.prompt.S.slice(0, 180)] : []
+  );
 }
 
 /** Only files inside this account's prefix can ever be used as references. */
