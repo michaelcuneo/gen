@@ -44,5 +44,5 @@ export async function referenceImageUrl(viewer: Viewer, id: string): Promise<str
   }
   return getSignedUrl(s3, new GetObjectCommand({
     Bucket: Resource.GenImages.name, Key: object
-  }), { expiresIn: 900 });
+  }), { expiresIn: 3600 });
 }
