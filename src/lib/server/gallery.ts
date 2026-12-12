@@ -11,7 +11,7 @@ const bucket = () => Resource.GenImages.name;
 const imageKey = (viewer: Viewer, id: string) => viewer.accountId + '/' + id + '.jpg';
 
 export type JobSettings = {
-  prompt: string; mode: string; aspect: string; resolution: string; quality: string;
+  prompt: string; mode: string; aspect: string; resolution: string; quality: string; sourceId?: string;
 };
 
 export async function recordJob(viewer: Viewer, id: string, settings: JobSettings) {
@@ -23,7 +23,8 @@ export async function recordJob(viewer: Viewer, id: string, settings: JobSetting
       prompt: { S: settings.prompt }, mode: { S: settings.mode },
       aspect: { S: settings.aspect }, resolution: { S: settings.resolution },
       quality: { S: settings.quality },
-      createdAt: { S: new Date().toISOString() }
+      createdAt: { S: new Date().toISOString() },
+      ...(settings.sourceId ? { sourceId: { S: settings.sourceId } } : {})
     },
     ConditionExpression: 'attribute_not_exists(pk)'
   }));
@@ -48,7 +49,7 @@ export async function ownedJob(viewer: Viewer, id: string) {
   return {
     prompt: item.prompt?.S || '', mode: item.mode?.S || 'fast',
     aspect: item.aspect?.S || 'square', resolution: item.resolution?.S || 'medium',
-    quality: item.quality?.S || 'standard', createdAt: item.createdAt?.S || ''
+    quality: item.quality?.S || 'standard', createdAt: item.createdAt?.S || '', sourceId: item.sourceId?.S
   };
 }
 
@@ -82,7 +83,8 @@ export async function persistImage(viewer: Viewer, id: string, meta: JobSettings
         model: { S: result.model || meta.mode },
         width: { N: String(result.width ?? 0) },
         height: { N: String(result.height ?? 0) },
-        createdAt: { S: createdAt }
+        createdAt: { S: createdAt },
+        ...(meta.sourceId ? { sourceId: { S: meta.sourceId } } : {})
       },
       ConditionExpression: 'attribute_not_exists(pk)'
     }));
@@ -121,6 +123,7 @@ export async function listImages(viewer: Viewer, limit = 24) {
     model: item.model?.S || '', aspect: item.aspect?.S || 'square',
     resolution: item.resolution?.S || 'medium', quality: item.quality?.S || 'standard',
     width: Number(item.width?.N || 0), height: Number(item.height?.N || 0),
-    seed: Number(item.seed?.N || 0), at: Date.parse(item.createdAt?.S || '') || Date.now()
+    seed: Number(item.seed?.N || 0), sourceId: item.sourceId?.S || null,
+    at: Date.parse(item.createdAt?.S || '') || Date.now()
   })));
 }
