@@ -11,7 +11,10 @@
   "dependencies": {
     "@sveltejs/kit": "^2.0.0",
     "svelte": "^5.0.0",
-    "sst": "^4.0.0"
+    "sst": "^4.0.0",
+    "jose": "^6.0.0",
+    "@aws-sdk/client-cognito-identity-provider": "^3.0.0",
+    "@aws-sdk/client-dynamodb": "^3.0.0"
   },
   "devDependencies": {
     "@sveltejs/adapter-auto": "^6.0.0",
