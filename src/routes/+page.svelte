@@ -515,6 +515,40 @@
     .choicegrid button{min-height:43px;padding:7px 8px}
     .submitrow{margin-top:11px}
   }
+  /* Restore comfortable controls: full-height panel, not miniaturised UI. */
+  @media (min-width:901px) {
+    .layout{grid-template-columns:clamp(400px,36vw,540px) minmax(0,1fr);gap:14px}
+    .controls{padding:20px 20px 24px;scrollbar-gutter:auto}
+    .sectionhead{font-size:11px}
+    .modes{gap:8px;margin-top:14px}
+    .mode{min-height:88px;padding:14px 12px;gap:9px}
+    .modecopy strong{font-size:14px}
+    .modecopy small{font-size:11px;line-height:1.4}
+    .radiodot{top:14px;right:12px;width:14px;height:14px}
+    .chosen .radiodot{border-width:4px}
+    .enginefoot{margin-top:12px;font-size:10px}
+    .prompthead,.settingshead{margin-top:22px;padding-top:18px}
+    .promptbox{margin-top:13px;padding:12px 14px}
+    .promptbox textarea{min-height:138px;font-size:14px;line-height:1.55}
+    .settinglabel{margin:17px 0 10px}
+    .settinglabel.spaced{margin-top:19px}
+    .ratios{gap:7px}
+    .ratios button{height:60px}
+    .ratioicon{height:19px}
+    .choicegrid{gap:8px}
+    .choicegrid button{min-height:62px;padding:12px 11px;gap:5px}
+    .choicegrid button strong{font-size:12px}
+    .choicegrid button span{font-size:10px}
+    .dimensions{margin-top:11px}
+    .resolutionnote,.qualitynote{font-size:11px;margin-top:12px}
+    .memorybox{margin-top:15px}
+    .submitrow{margin-top:20px}
+    .generate{min-height:56px;padding:16px 20px}
+  }
+  @media (min-width:901px) and (max-width:1100px) {
+    .layout{grid-template-columns:minmax(390px,43%) minmax(0,1fr)}
+    .controls{padding:16px}
+  }
   /* Phone/tablet: ordinary document scrolling and a proportionate preview. */
   @media (max-width:900px) {
     :global(html),:global(body){height:auto;overflow:auto}
