@@ -1,5 +1,6 @@
 <script lang="ts">
-  type Mode = 'design' | 'photography' | 'fast';
+  import { onMount } from 'svelte';
+  type Mode = 'design' | 'photography' | 'fast' | 'edit';
   type Aspect = 'square' | 'landscape' | 'portrait' | 'wide' | 'tall';
   type Resolution = 'small' | 'medium' | 'large' | '4k' | '6k' | '8k';
   type Quality = 'draft' | 'standard' | 'high';
@@ -33,6 +34,50 @@
   ];
   let mode = $state<Mode>('design');
   let prompt = $state('');
+  let sourceImage = $state<{id:string;url:string;prompt:string} | null>(null);
+  let memoryEnabled = $state(false);
+  let memoryNotes = $state('');
+  let memoryBusy = $state(false);
+  let memoryNotice = $state('');
+  onMount(async () => {
+    try {
+      const response = await fetch('/api/memory');
+      if (response.ok) {
+        const data = await response.json();
+        memoryNotes = data.notes || '';
+        memoryEnabled = Boolean(memoryNotes);
+      }
+    } catch { /* memory remains optional */ }
+    const id = new URLSearchParams(window.location.search).get('source');
+    if (!id) return;
+    try {
+      const response = await fetch('/api/gallery/' + encodeURIComponent(id));
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Reference unavailable');
+      sourceImage = {id, url:data.url, prompt:data.prompt};
+      prompt = data.prompt || '';
+      mode = 'edit';
+    } catch (cause) { error = cause instanceof Error ? cause.message : 'Unable to load reference image'; }
+  });
+  async function saveMemory() {
+    memoryBusy = true;
+    memoryNotice = '';
+    try {
+      const response = await fetch('/api/memory', {
+        method:'PUT',headers:{'content-type':'application/json'},
+        body:JSON.stringify({notes:memoryNotes})
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || 'Unable to save memory');
+      memoryNotice = 'Creative memory saved to your account.';
+    } catch (cause) { memoryNotice = cause instanceof Error ? cause.message : 'Could not save memory'; }
+    finally { memoryBusy = false; }
+  }
+  function clearReference() {
+    sourceImage = null;
+    if (mode === 'edit') mode = 'design';
+    history.replaceState({}, '', '/');
+  }
   let aspect = $state<Aspect>('wide');
   let resolution = $state<Resolution>('8k');
   let quality = $state<Quality>('high');
@@ -47,7 +92,9 @@
   let active = $state(0);
   let cancelled = false;
   let stopController: AbortController | null = null;
-  const currentMode = $derived(modes.find((entry) => entry.id === mode)!);
+  const currentMode = $derived(mode === 'edit'
+    ? {id:'edit' as Mode,name:'Reinterpret',subtitle:'Transform a gallery image',model:'Qwen Image Edit 2511',symbol:'◇'}
+    : modes.find((entry) => entry.id === mode)!);
   const currentRatio = $derived(ratios.find((entry) => entry.id === aspect)!);
   const pixelWidth = $derived(upscaleResolutions.has(resolution) ? (currentRatio.ratio >= 1 ? resolutionSizes[resolution] : Math.round(resolutionSizes[resolution] * currentRatio.ratio / 16) * 16) : Math.round(Math.sqrt(resolutionSizes[resolution]**2 * currentRatio.ratio)/16)*16);
   const pixelHeight = $derived(upscaleResolutions.has(resolution) ? (currentRatio.ratio < 1 ? resolutionSizes[resolution] : Math.round(resolutionSizes[resolution] / currentRatio.ratio / 16) * 16) : Math.round(Math.sqrt(resolutionSizes[resolution]**2 / currentRatio.ratio)/16)*16);
@@ -55,6 +102,7 @@
   function sleep(ms:number) { return new Promise<void>(resolve => setTimeout(resolve,ms)); }
   async function generate() {
     if (!prompt.trim() || generating) return;
+    if (mode === 'edit' && !sourceImage) { error = 'Choose a source image from your gallery.'; return; }
     generating = true;
     cancelled = false;
     error = '';
@@ -63,7 +111,8 @@
     progressPercent = null;
     progressStep = 0;
     progressTotal = 0;
-    const settings = {prompt:prompt.trim(),mode,aspect,resolution,quality};
+    const settings = {prompt:prompt.trim(),mode,aspect,resolution,quality,
+      useMemory:memoryEnabled, ...(mode === 'edit' && sourceImage ? {sourceId:sourceImage.id} : {})};
     try {
       stopController = new AbortController();
       const submitted = await fetch('/api/generate',{
@@ -118,7 +167,7 @@
   }
   function usePrompt(value:Result) {
     prompt = value.prompt;
-    mode = value.mode;
+    mode = value.mode === 'edit' ? 'design' : value.mode;
     window.scrollTo({top:0,behavior:'smooth'});
   }
 </script>
@@ -157,11 +206,28 @@
             {/each}
           </div>
           <div class="enginefoot"><span>ACTIVE MODEL</span><strong>{currentMode.model}</strong></div>
+          {#if sourceImage}
+            <div class="referencecard">
+              <img src={sourceImage.url} alt="Reference from your gallery"/>
+              <div><strong>REINTERPRETING</strong><small>Your original gallery image is the visual reference.</small>
+                <button type="button" onclick={clearReference}>REMOVE REFERENCE ✕</button>
+              </div>
+            </div>
+          {/if}
+          <div class="memorybox">
+            <div class="memoryheader"><div><strong>CREATIVE MEMORY</strong><small>Personal art direction, saved across sessions</small></div>
+              <label class="memoryswitch"><input type="checkbox" bind:checked={memoryEnabled}/> USE</label>
+            </div>
+            <label for="memory-notes" class="memorylabel">PREFERENCES TO REMEMBER</label>
+            <textarea id="memory-notes" bind:value={memoryNotes} maxlength="1500" placeholder="e.g. Minimal compositions, expressive typography, soft editorial lighting."></textarea>
+            <div class="memoryfooter"><small>{memoryNotes.length} / 1500</small><button type="button" disabled={memoryBusy} onclick={saveMemory}>{memoryBusy ? 'SAVING…' : 'SAVE MEMORY'}</button></div>
+            {#if memoryNotice}<p role="status">{memoryNotice}</p>{/if}
+          </div>
 
           <div class="sectionhead prompthead"><span>02</span> THE IDEA</div>
           <div class="promptbox">
             <label for="prompt">DESCRIBE YOUR IMAGE</label>
-            <textarea id="prompt" bind:value={prompt} maxlength="2000" placeholder={mode === 'design' ? 'An editorial poster with expressive typography, bold geometry and a sophisticated visual hierarchy…' : mode === 'photography' ? 'A cinematic portrait shot on medium format, natural window light, beautifully textured shadows…' : 'An impossible architectural structure in a field of wildflowers…'}></textarea>
+            <textarea id="prompt" bind:value={prompt} maxlength="2000" placeholder={mode === 'edit' ? 'Describe what should change about the reference image while keeping what matters…' : mode === 'design' ? 'An editorial poster with expressive typography, bold geometry and a sophisticated visual hierarchy…' : mode === 'photography' ? 'A cinematic portrait shot on medium format, natural window light, beautifully textured shadows…' : 'An impossible architectural structure in a field of wildflowers…'}></textarea>
             <div class="promptfooter"><span>Be specific. The details matter.</span><span>{prompt.length} / 2000</span></div>
           </div>
 
@@ -190,9 +256,9 @@
               <button type="button" class:selected={quality === item.id} onclick={() => quality = item.id} aria-pressed={quality === item.id}><strong>{item.name}</strong><span>{item.detail}</span></button>
             {/each}
           </div>
-          {#if mode !== 'design'}<p class="qualitynote">Distilled FLUX models are optimised for a small number of steps. Resolution has a larger impact than quality presets.</p>{/if}
+          {#if mode === 'fast' || mode === 'photography'}<p class="qualitynote">Distilled FLUX models are optimised for a small number of steps. Resolution has a larger impact than quality presets.</p>{/if}
           <div class="submitrow">
-            <button class="generate" type="button" onclick={generate} disabled={!prompt.trim() || generating}><span>{generating ? 'CREATING IMAGE' : 'GENERATE IMAGE'}</span><span class="generatearrow">{generating ? '◌' : '↗'}</span></button>
+            <button class="generate" type="button" onclick={generate} disabled={!prompt.trim() || generating || (mode === 'edit' && !sourceImage)}><span>{generating ? 'CREATING IMAGE' : 'GENERATE IMAGE'}</span><span class="generatearrow">{generating ? '◌' : '↗'}</span></button>
             {#if generating}
               <div class="mobileprogress" role="status" aria-live="polite">
                 <div class="mobileprogressline"><strong>{jobStatus}</strong><span>{progressPercent !== null ? progressPercent + '%' : 'Preparing'}</span></div>
@@ -328,4 +394,25 @@
   .mobileindeterminate{width:100%;height:6px;background:#d7decf;overflow:hidden}
   .mobileindeterminate span{display:block;width:30%;height:100%;background:#799851;animation:travel 2s ease-in-out infinite alternate}
   @media(max-width:900px){.mobileprogress{display:block}}
+
+  .referencecard{margin-top:15px;border:1px solid #adc095;background:#f1f5eb;border-radius:4px;padding:10px;display:flex;gap:12px;align-items:center}
+  .referencecard img{width:76px;height:76px;object-fit:cover;border-radius:3px}
+  .referencecard>div{display:flex;flex-direction:column;align-items:flex-start;gap:6px;flex:1;min-width:0}
+  .referencecard strong{font-size:10px;letter-spacing:.12em;color:#4d6940}
+  .referencecard small{font-size:11px;line-height:1.4;color:#697c5d}
+  .referencecard button{font:inherit;border:0;background:none;font-size:10px;font-weight:800;color:#526b43;padding:4px 0}
+  .memorybox{margin-top:24px;padding:15px;background:#f7f8f4;border:1px solid #dfe5d9;border-radius:4px}
+  .memoryheader{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .memoryheader>div{display:flex;flex-direction:column;gap:5px}
+  .memoryheader strong{font-size:11px;letter-spacing:.08em}
+  .memoryheader small{font-size:10px;color:#8c9685}
+  .memoryswitch{display:flex;align-items:center;gap:6px;font-size:10px;font-weight:800;color:#46623c;cursor:pointer}
+  .memoryswitch input{width:16px;height:16px;accent-color:#71924d}
+  .memorylabel{display:block;margin-top:18px;font-size:9px;letter-spacing:.09em;font-weight:800;color:#77866b}
+  .memorybox textarea{display:block;width:100%;min-height:84px;margin:9px 0 12px;padding:10px;border:1px solid #dce2d5;background:white;border-radius:3px;font:inherit;font-size:12px;line-height:1.5;resize:vertical}
+  .memoryfooter{display:flex;align-items:center;justify-content:space-between;gap:12px}
+  .memoryfooter small{color:#9aa391;font-size:10px}
+  .memoryfooter button{background:#31452b;color:#fff;border:0;border-radius:3px;padding:10px 13px;font-size:10px;font-weight:800;cursor:pointer}
+  .memoryfooter button:disabled{opacity:.55}
+  .memorybox p{font-size:11px;color:#577244;line-height:1.4}
 </style>
