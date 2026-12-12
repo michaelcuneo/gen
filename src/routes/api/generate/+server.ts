@@ -23,7 +23,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
   const { prompt, mode, aspect, resolution, quality, sourceId, useMemory } = body as Record<string, unknown>;
   if (
-    typeof prompt !== 'string' || !prompt.trim() || prompt.length > 2000 ||
+    typeof prompt !== 'string' || !prompt.trim() || prompt.length > 12000 ||
     typeof mode !== 'string' || !modes.has(mode) ||
     typeof aspect !== 'string' || !aspects.has(aspect) ||
     typeof resolution !== 'string' || !resolutions.has(resolution) ||
@@ -48,7 +48,7 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   }
   const originalPrompt = prompt.trim();
   let finalPrompt = originalPrompt;
-  if (useMemory === true && originalPrompt.length < 1900) {
+  if (useMemory === true && originalPrompt.length < 11900) {
     const notes = await getCreativeMemory(viewer);
     const recent = await getRecentCreativePrompts(viewer);
     const context = [
@@ -56,8 +56,8 @@ export const POST: RequestHandler = async ({ request, locals }) => {
       ...(recent.length ? ['Earlier ideas (context only): ' + recent.join(' | ')] : [])
     ].join('\n');
     // Preserve the complete user instruction; truncate optional context instead.
-    const room = Math.max(0, 2000 - originalPrompt.length - 2);
-    if (context && room > 0) finalPrompt = context.slice(0, room) + '\n\n' + originalPrompt;
+    const room = Math.max(0, 16000 - originalPrompt.length - 2);
+    if (context && room > 0) finalPrompt = context.slice(0, Math.min(room, 3000)) + '\n\n' + originalPrompt;
   }
   // Atomic, persistent usage limits. One GPU submission consumes a quota slot.
   const minute = await takeSlot(viewer.accountId, 'generate-60s', 3, 60);
