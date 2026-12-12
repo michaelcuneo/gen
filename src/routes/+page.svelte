@@ -178,24 +178,15 @@
 </svelte:head>
 
 <div class="app">
-  <aside class="rail" aria-label="Workspace">
-    <a class="brand" href="/" aria-label="Gen home">g<span>.</span></a>
-    <div class="railword">STUDIO</div>
-    <div class="railend">01—03</div>
-  </aside>
   <div class="workspace">
     <header class="topbar">
-      <div class="breadcrumb"><span>WORKSPACE</span><span class="slash">/</span><strong>Image generation</strong></div>
+      <div class="studioidentity"><a class="brand" href="/" aria-label="Gen studio home">g<span>.</span></a><strong>IMAGE STUDIO</strong></div>
       <div class="topright"><span class="indicator"></span><a href="/gallery" class="gallerylink">MY GALLERY ↗</a><form method="POST" action="/logout"><button class="signout" type="submit">SIGN OUT</button></form></div>
     </header>
     <div class="content">
-      <div class="intro">
-        <div><div class="kicker"><span class="kickerline"></span> YOUR CREATIVE WORKSPACE</div><h1>Make something <i>remarkable.</i></h1><p>Three ways to create. Infinite ways to imagine.</p></div>
-        <div class="introcorner">IMAGINATION<br/>→ RENDERED.</div>
-      </div>
       <div class="layout">
         <section class="controls" aria-label="Generation settings">
-          <div class="sectionhead"><span>01</span> CHOOSE YOUR ENGINE</div>
+          <div class="sectionhead">ENGINE</div>
           <div class="modes" role="group" aria-label="Image generation mode">
             {#each modes as item}
               <button class:chosen={mode === item.id} class="mode" type="button" onclick={() => mode = item.id} aria-pressed={mode === item.id}>
@@ -214,7 +205,8 @@
               </div>
             </div>
           {/if}
-          <div class="memorybox">
+          <details class="memorybox">
+            <summary class="memorysummary">CREATIVE MEMORY <span>OPTIONAL <span aria-hidden="true">⌄</span></span></summary>
             <div class="memoryheader"><div><strong>CREATIVE MEMORY</strong><small>Personal art direction, saved across sessions</small></div>
               <label class="memoryswitch"><input type="checkbox" bind:checked={memoryEnabled}/> USE</label>
             </div>
@@ -222,16 +214,16 @@
             <textarea id="memory-notes" bind:value={memoryNotes} maxlength="1500" placeholder="e.g. Minimal compositions, expressive typography, soft editorial lighting."></textarea>
             <div class="memoryfooter"><small>{memoryNotes.length} / 1500</small><button type="button" disabled={memoryBusy} onclick={saveMemory}>{memoryBusy ? 'SAVING…' : 'SAVE MEMORY'}</button></div>
             {#if memoryNotice}<p role="status">{memoryNotice}</p>{/if}
-          </div>
+          </details>
 
-          <div class="sectionhead prompthead"><span>02</span> THE IDEA</div>
+          <div class="sectionhead prompthead">PROMPT</div>
           <div class="promptbox">
             <label for="prompt">DESCRIBE YOUR IMAGE</label>
             <textarea id="prompt" bind:value={prompt} maxlength="2000" placeholder={mode === 'edit' ? 'Describe what should change about the reference image while keeping what matters…' : mode === 'design' ? 'An editorial poster with expressive typography, bold geometry and a sophisticated visual hierarchy…' : mode === 'photography' ? 'A cinematic portrait shot on medium format, natural window light, beautifully textured shadows…' : 'An impossible architectural structure in a field of wildflowers…'}></textarea>
             <div class="promptfooter"><span>Be specific. The details matter.</span><span>{prompt.length} / 2000</span></div>
           </div>
 
-          <div class="sectionhead settingshead"><span>03</span> OUTPUT SETTINGS</div>
+          <div class="sectionhead settingshead">OUTPUT</div>
           <div class="settinglabel"><strong>Aspect ratio</strong><small>Choose your canvas</small></div>
           <div class="ratios" role="group" aria-label="Aspect ratio">
             {#each ratios as item}
@@ -275,7 +267,7 @@
         </section>
 
         <section class="canvasarea" aria-label="Your creations">
-          <div class="canvashead"><div><span class="sectionnum">04</span><strong>YOUR CANVAS</strong></div><span class="canvasmeta">{results.length ? results.length + ' / SESSION OUTPUTS' : 'READY FOR YOUR FIRST IDEA'}</span></div>
+          <div class="canvashead"><div><strong>CANVAS</strong></div><span class="canvasmeta">{results.length ? results.length + ' / SESSION OUTPUTS' : 'READY FOR YOUR FIRST IDEA'}</span></div>
           <div class="canvas" class:hasimage={!!selected}>
             {#if generating}
               <div class="empty loading" role="status" aria-live="polite">
@@ -296,9 +288,9 @@
               <img class="heroimage" src={selected.image} alt={selected.prompt}/>
             {:else}
               <div class="empty">
-                <div class="emptyart" aria-hidden="true"><div class="artframe one"></div><div class="artframe two"></div><div class="artcircle"></div><span>✳</span></div>
-                <h2>A blank canvas.<br/><i>Endless possibilities.</i></h2>
-                <p>Your next creation will appear here.</p>
+                <div class="emptymark" aria-hidden="true">+</div>
+                <h2>Canvas ready</h2>
+                <p>Enter a prompt and generate an image.</p>
               </div>
             {/if}
           </div>
@@ -415,4 +407,84 @@
   .memoryfooter button{background:#31452b;color:#fff;border:0;border-radius:3px;padding:10px 13px;font-size:10px;font-weight:800;cursor:pointer}
   .memoryfooter button:disabled{opacity:.55}
   .memorybox p{font-size:11px;color:#577244;line-height:1.4}
+
+  /* Workspace-first layout: no marketing hero or ornamental sidebar. */
+  .app{display:block;min-height:100dvh}
+  .workspace{width:100%}
+  .topbar{height:54px;padding:0 22px;background:#fff}
+  .studioidentity{display:flex;align-items:center;gap:18px}
+  .studioidentity .brand{color:#273421;font-size:31px;line-height:1}
+  .studioidentity strong{font-size:10px;letter-spacing:.12em;font-weight:800;color:#606b58}
+  .content{max-width:none;margin:0;padding:16px 18px 30px}
+  .layout{grid-template-columns:minmax(330px,400px) minmax(0,1fr);gap:16px;align-items:start}
+  .controls{padding:16px 16px 18px;box-shadow:none;border-radius:4px}
+  .sectionhead{font-size:10px;letter-spacing:.1em}
+  .modes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:11px}
+  .mode{min-width:0;min-height:68px;gap:7px;padding:9px 7px;border-radius:3px;flex-direction:column;align-items:flex-start;position:relative}
+  .modeicon{display:none}
+  .modecopy{gap:4px}
+  .modecopy strong{font-size:12px}
+  .modecopy small{font-size:9px;line-height:1.3}
+  .radiodot{position:absolute;top:11px;right:8px;width:11px;height:11px}
+  .chosen .radiodot{border-width:3px}
+  .enginefoot{margin-top:8px;font-size:9px}
+  .prompthead,.settingshead{margin-top:16px;padding-top:14px}
+  .promptbox{margin-top:10px;padding:9px 11px}
+  .promptbox textarea{min-height:100px;padding:8px 0;font-size:14px;line-height:1.45}
+  .settinglabel{margin:12px 0 7px}
+  .settinglabel.spaced{margin-top:13px}
+  .ratios{gap:5px}
+  .ratios button{height:49px;gap:4px}
+  .ratioicon{height:15px}
+  .choicegrid{gap:5px}
+  .choicegrid button{padding:9px 8px;min-height:48px;gap:3px}
+  .choicegrid button strong{font-size:11px}
+  .choicegrid button span{font-size:9px}
+  .dimensions{margin-top:8px}
+  .resolutionnote,.qualitynote{font-size:10px;margin:8px 0 0}
+  .submitrow{margin-top:16px}
+  .generate{padding:13px 16px;min-height:50px}
+  .canvashead{padding:9px 0 12px}
+  .canvas{margin-top:10px;min-height:calc(100dvh - 145px)}
+  .canvas .empty{min-height:calc(100dvh - 145px)}
+  .emptymark{font-size:55px;line-height:1;color:#9daa90;font-weight:200;margin-bottom:16px}
+  .empty h2{font-size:23px}
+  .empty p{margin-top:9px}
+  .underbar,.resultbar{padding:11px 2px}
+  .memorybox{padding:0;margin-top:12px}
+  .memorysummary{display:flex;align-items:center;justify-content:space-between;padding:11px 12px;font-size:10px;letter-spacing:.08em;font-weight:800;cursor:pointer;list-style:none}
+  .memorysummary::-webkit-details-marker{display:none}
+  .memorysummary span{font-size:9px;color:#8e9787;font-weight:500}
+  .memorybox>.memoryheader,.memorybox>.memorylabel,.memorybox>textarea,.memorybox>.memoryfooter,.memorybox>p{margin-left:12px;margin-right:12px}
+  .memorybox textarea{width:calc(100% - 24px)}
+  .memorybox .memoryheader{padding-top:10px;border-top:1px solid #e1e8da}
+  .memorybox .memoryfooter{padding-bottom:12px}
+  @media(max-width:900px){
+    .topbar{height:50px;padding:0 14px}
+    .content{padding:12px 12px 35px}
+    .layout{display:grid;grid-template-columns:1fr;gap:16px}
+    .controls{padding:14px}
+    .canvas{min-height:45svh}
+    .canvas .empty{min-height:45svh}
+  }
+  @media(min-width:680px) and (max-width:900px){
+    .controls{display:block}
+  }
+  @media(max-width:560px){
+    .studioidentity{gap:9px}
+    .studioidentity .brand{font-size:27px}
+    .studioidentity strong{font-size:9px}
+    .topbar{height:50px;padding:0 10px}
+    .topright{gap:7px}
+    .content{padding:9px 9px 24px}
+    .controls{padding:12px}
+    .modes{gap:5px}
+    .mode{min-height:66px;padding:9px 6px}
+    .modecopy strong{font-size:11px}
+    .modecopy small{font-size:9px}
+    .canvas{min-height:40svh}
+    .canvas .empty{min-height:40svh}
+    .canvashead{padding:4px 0 10px}
+    .promptbox textarea{font-size:16px}
+  }
 </style>
