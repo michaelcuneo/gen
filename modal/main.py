@@ -267,7 +267,7 @@ def api():
     }
 
     class GenerateRequest(BaseModel):
-        prompt: str = Field(min_length=1, max_length=2000)
+        prompt: str = Field(min_length=1, max_length=16000)
         mode: str = "design"
         aspect: str = "wide"
         resolution: str = "8k"
