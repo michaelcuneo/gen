@@ -20,6 +20,13 @@ export default $config({
       ttl: "expiresAt",
       deletionProtection: $app.stage === "production"
     });
+    const gallery = new sst.aws.Dynamo("GenGallery", {
+      fields: { pk: "string", sk: "string" },
+      primaryIndex: { hashKey: "pk", rangeKey: "sk" },
+      deletionProtection: $app.stage === "production"
+    });
+    const images = new sst.aws.Bucket("GenImages");
+
     const limits = new sst.aws.Dynamo("GenLimits", {
       fields: { pk: "string" },
       primaryIndex: { hashKey: "pk" },
@@ -28,7 +35,7 @@ export default $config({
     });
 
     const web = new sst.aws.SvelteKit("GenWeb", {
-      link: [url, token, sessionKey, accounts, limits],
+      link: [url, token, sessionKey, accounts, limits, gallery, images],
       server: { timeout: "60 seconds" },
       dev: { command: "npm run dev -- --host 0.0.0.0", autostart: true },
       ...( $app.stage === "production"
@@ -36,6 +43,6 @@ export default $config({
         : {})
     });
 
-    return { url: web.url, accountsTable: accounts.name };
+    return { url: web.url, accountsTable: accounts.name, galleryTable: gallery.name, imageBucket: images.name };
   }
 });
