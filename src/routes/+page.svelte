@@ -34,6 +34,7 @@
   ];
   let mode = $state<Mode>('design');
   let prompt = $state('');
+  let promptExpanded = $state(false);
   let sourceImage = $state<{id:string;url:string;prompt:string} | null>(null);
   let memoryEnabled = $state(false);
   let memoryNotes = $state('');
@@ -219,8 +220,8 @@
           <div class="sectionhead prompthead">PROMPT</div>
           <div class="promptbox">
             <label for="prompt">DESCRIBE YOUR IMAGE</label>
-            <textarea id="prompt" bind:value={prompt} maxlength="2000" placeholder={mode === 'edit' ? 'Describe what should change about the reference image while keeping what matters…' : mode === 'design' ? 'An editorial poster with expressive typography, bold geometry and a sophisticated visual hierarchy…' : mode === 'photography' ? 'A cinematic portrait shot on medium format, natural window light, beautifully textured shadows…' : 'An impossible architectural structure in a field of wildflowers…'}></textarea>
-            <div class="promptfooter"><span>Be specific. The details matter.</span><span>{prompt.length} / 2000</span></div>
+            <textarea id="prompt" bind:value={prompt} maxlength="12000" class:expanded={promptExpanded} placeholder={mode === 'edit' ? 'Describe what should change about the reference image while keeping what matters…' : mode === 'design' ? 'An editorial poster with expressive typography, bold geometry and a sophisticated visual hierarchy…' : mode === 'photography' ? 'A cinematic portrait shot on medium format, natural window light, beautifully textured shadows…' : 'An impossible architectural structure in a field of wildflowers…'}></textarea>
+            <div class="promptfooter"><button class="expandprompt" type="button" onclick={() => promptExpanded = !promptExpanded}>{promptExpanded ? "COLLAPSE EDITOR" : "EXPAND EDITOR"}</button><span>{prompt.length.toLocaleString()} / 12,000</span></div>
           </div>
 
           <div class="sectionhead settingshead">OUTPUT</div>
@@ -549,6 +550,8 @@
     .layout{grid-template-columns:minmax(390px,43%) minmax(0,1fr)}
     .controls{padding:16px}
   }
+  .promptbox textarea.expanded{min-height:clamp(280px,55dvh,750px);resize:vertical}
+  .expandprompt{border:0;background:none;padding:3px 0;color:#496c39;font-size:10px;font-weight:800;letter-spacing:.04em;cursor:pointer}
   /* Phone/tablet: ordinary document scrolling and a proportionate preview. */
   @media (max-width:900px) {
     :global(html),:global(body){height:auto;overflow:auto}
