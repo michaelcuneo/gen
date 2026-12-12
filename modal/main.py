@@ -31,15 +31,38 @@ SIZES = {
     "wide": (16, 9),
     "tall": (9, 16)
 }
-RESOLUTIONS = {"small": 640, "medium": 896, "large": 1152}
+# "4k" and higher are output sizes, upscaled after native diffusion.
+# Long-edge terminology means 16:9 exactly matches UHD: 3840x2160 etc.
+RESOLUTIONS = {"small": 640, "medium": 896, "large": 1152,
+               "4k": 3840, "6k": 5760, "8k": 7680}
+UPSCALED = {"4k", "6k", "8k"}
+NATIVE_LONG_EDGE = 1536
 
 def dimensions(aspect: str, resolution: str):
+    """Return native diffusion size and final image size. Both are 16-aligned."""
     import math
     ratio = SIZES[aspect][0] / SIZES[aspect][1]
+    if resolution in UPSCALED:
+        target_long = RESOLUTIONS[resolution]
+        native_long = NATIVE_LONG_EDGE
+        if ratio >= 1:
+            output = (target_long, round(target_long / ratio / 16) * 16)
+            native = (native_long, round(native_long / ratio / 16) * 16)
+        else:
+            output = (round(target_long * ratio / 16) * 16, target_long)
+            native = (round(native_long * ratio / 16) * 16, native_long)
+        return native, output
     area = RESOLUTIONS[resolution] ** 2
-    width = round(math.sqrt(area * ratio) / 16) * 16
-    height = round(math.sqrt(area / ratio) / 16) * 16
-    return max(256, width), max(256, height)
+    width = max(256, round(math.sqrt(area * ratio) / 16) * 16)
+    height = max(256, round(math.sqrt(area / ratio) / 16) * 16)
+    return (width, height), (width, height)
+
+def finalize_image(picture, output_size, progress_key):
+    if picture.size != output_size:
+        from PIL import Image
+        report_progress(progress_key, "upscaling", "Upscaling to export resolution")
+        picture = picture.resize(output_size, resample=Image.Resampling.LANCZOS)
+    return picture
 
 def report_progress(key: str | None, stage: str, message: str, step: int = 0, total: int = 0):
     """Shared, real worker status. Percent is meaningful only during denoising."""
@@ -60,14 +83,16 @@ def step_callback(key: str | None, total: int):
         return kwargs
     return callback
 
-def encode(picture, seed: int, model: str, width: int, height: int):
+def encode(picture, seed: int, model: str, width: int, height: int, native_size):
     buffer = io.BytesIO()
-    picture.save(buffer, format="JPEG", quality=92, optimize=True)
+    picture.save(buffer, format="JPEG", quality=89, optimize=True)
     return {
         "image": base64.b64encode(buffer.getvalue()).decode("ascii"),
         "mime": "image/jpeg",
         "seed": seed, "model": model,
-        "width": width, "height": height
+        "width": width, "height": height,
+        "nativeWidth": native_size[0], "nativeHeight": native_size[1],
+        "upscaled": native_size != (width, height)
     }
 
 @app.cls(
@@ -88,7 +113,8 @@ class FastGenerator:
     @modal.method()
     def generate(self, prompt: str, aspect: str, resolution: str, quality: str, progress_key: str | None = None):
         import torch
-        width, height = dimensions(aspect, resolution)
+        native_size, output_size = dimensions(aspect, resolution)
+        width, height = native_size
         seed = secrets.randbelow(2**31)
         steps = PRESETS["fast"][quality]
         report_progress(progress_key, "preparing", "Preparing prompt and GPU pipeline")
@@ -98,8 +124,9 @@ class FastGenerator:
             generator=torch.Generator(device="cuda").manual_seed(seed),
             callback_on_step_end=step_callback(progress_key, steps)
         ).images[0]
+        result = finalize_image(result, output_size, progress_key)
         report_progress(progress_key, "finalizing", "Encoding finished image")
-        return encode(result, seed, "FLUX.1 Schnell", width, height)
+        return encode(result, seed, "FLUX.1 Schnell", output_size[0], output_size[1], native_size)
 
 @app.cls(
     image=runtime, gpu="L40S", volumes={"/cache": cache},
@@ -119,7 +146,8 @@ class PhotographyGenerator:
     @modal.method()
     def generate(self, prompt: str, aspect: str, resolution: str, quality: str, progress_key: str | None = None):
         import torch
-        width, height = dimensions(aspect, resolution)
+        native_size, output_size = dimensions(aspect, resolution)
+        width, height = native_size
         seed = secrets.randbelow(2**31)
         steps = PRESETS["photography"][quality]
         report_progress(progress_key, "preparing", "Preparing prompt and GPU pipeline")
@@ -133,8 +161,9 @@ class PhotographyGenerator:
             generator=torch.Generator(device="cuda").manual_seed(seed),
             callback_on_step_end=step_callback(progress_key, steps)
         ).images[0]
+        result = finalize_image(result, output_size, progress_key)
         report_progress(progress_key, "finalizing", "Encoding finished image")
-        return encode(result, seed, "FLUX.2 Klein 4B", width, height)
+        return encode(result, seed, "FLUX.2 Klein 4B", output_size[0], output_size[1], native_size)
 
 @app.cls(
     image=runtime, gpu="H100", volumes={"/cache": cache},
@@ -155,7 +184,8 @@ class DesignGenerator:
     @modal.method()
     def generate(self, prompt: str, aspect: str, resolution: str, quality: str, progress_key: str | None = None):
         import torch
-        width, height = dimensions(aspect, resolution)
+        native_size, output_size = dimensions(aspect, resolution)
+        width, height = native_size
         seed = secrets.randbelow(2**31)
         steps = PRESETS["design"][quality]
         report_progress(progress_key, "preparing", "Preparing prompt and GPU pipeline")
@@ -165,8 +195,9 @@ class DesignGenerator:
             generator=torch.Generator(device="cuda").manual_seed(seed),
             callback_on_step_end=step_callback(progress_key, steps)
         ).images[0]
+        result = finalize_image(result, output_size, progress_key)
         report_progress(progress_key, "finalizing", "Encoding finished image")
-        return encode(result, seed, "Qwen-Image-2512", width, height)
+        return encode(result, seed, "Qwen-Image-2512", output_size[0], output_size[1], native_size)
 
 @app.function(
     image=runtime,
@@ -187,10 +218,10 @@ def api():
 
     class GenerateRequest(BaseModel):
         prompt: str = Field(min_length=1, max_length=2000)
-        mode: str = "fast"
-        aspect: str = "square"
-        resolution: str = "medium"
-        quality: str = "standard"
+        mode: str = "design"
+        aspect: str = "wide"
+        resolution: str = "8k"
+        quality: str = "high"
 
     def authenticate(authorization: str | None):
         if not secrets.compare_digest(
