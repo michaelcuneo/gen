@@ -12,7 +12,7 @@ runtime = (
     modal.Image.debian_slim(python_version="3.11")
     .apt_install("git")
     .pip_install(
-        "torch", "git+https://github.com/huggingface/diffusers.git",
+        "torch", "torchvision", "git+https://github.com/huggingface/diffusers.git",
         "transformers", "accelerate", "safetensors",
         "fastapi", "pydantic", "pillow", "sentencepiece"
     )
