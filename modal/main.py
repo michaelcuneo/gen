@@ -199,6 +199,55 @@ class DesignGenerator:
         report_progress(progress_key, "finalizing", "Encoding finished image")
         return encode(result, seed, "Qwen-Image-2512", output_size[0], output_size[1], native_size)
 
+@app.cls(
+    image=runtime, gpu="H100", volumes={"/cache": cache},
+    secrets=[modal.Secret.from_name("gen-huggingface")],
+    timeout=900, scaledown_window=180
+)
+class EditGenerator:
+    @modal.enter()
+    def load(self):
+        import torch
+        from diffusers import QwenImageEditPlusPipeline
+        self.pipe = QwenImageEditPlusPipeline.from_pretrained(
+            "Qwen/Qwen-Image-Edit-2511", dtype=torch.bfloat16
+        )
+        self.pipe.enable_model_cpu_offload()
+        print("GEN EDIT: ready", flush=True)
+
+    @modal.method()
+    def generate(self, prompt: str, aspect: str, resolution: str, quality: str,
+                 source_url: str, progress_key: str | None = None):
+        import torch
+        from PIL import Image
+        from io import BytesIO
+        from urllib.request import urlopen
+        native_size, output_size = dimensions(aspect, resolution)
+        steps = PRESETS["design"][quality]
+        report_progress(progress_key, "preparing", "Loading original image and edit model")
+        # URL is created by the authenticated AWS app from its own private S3 key.
+        with urlopen(source_url, timeout=20) as response:
+            data = response.read(15_000_001)
+        if len(data) > 15_000_000:
+            raise ValueError("Reference image too large")
+        original = Image.open(BytesIO(data)).convert("RGB")
+        original.thumbnail((1536, 1536), Image.Resampling.LANCZOS)
+        seed = secrets.randbelow(2**31)
+        result = self.pipe(
+            image=[original], prompt=prompt,
+            num_inference_steps=steps, guidance_scale=1.0,
+            true_cfg_scale=4.0, negative_prompt=" ",
+            generator=torch.Generator(device="cpu").manual_seed(seed),
+            callback_on_step_end=step_callback(progress_key, steps)
+        ).images[0]
+        # Qwen edit may choose its own aspect; fit output to user-requested export.
+        from PIL import ImageOps
+        result = ImageOps.fit(result, native_size, method=Image.Resampling.LANCZOS)
+        result = finalize_image(result, output_size, progress_key)
+        report_progress(progress_key, "finalizing", "Encoding reinterpreted image")
+        return encode(result, seed, "Qwen-Image-Edit-2511",
+                      output_size[0], output_size[1], native_size)
+
 @app.function(
     image=runtime,
     secrets=[modal.Secret.from_name("gen-api")],
@@ -213,7 +262,8 @@ def api():
     generators = {
         "fast": FastGenerator(),
         "photography": PhotographyGenerator(),
-        "design": DesignGenerator()
+        "design": DesignGenerator(),
+        "edit": EditGenerator()
     }
 
     class GenerateRequest(BaseModel):
@@ -222,6 +272,7 @@ def api():
         aspect: str = "wide"
         resolution: str = "8k"
         quality: str = "high"
+        source_url: str | None = None
 
     def authenticate(authorization: str | None):
         if not secrets.compare_digest(
@@ -239,9 +290,17 @@ def api():
             "stage": "queued", "message": "Waiting for a GPU worker", 
             "step": 0, "total": 0, "percent": None
         })
-        handle = await generators[body.mode].generate.spawn.aio(
-            body.prompt, body.aspect, body.resolution, body.quality, progress_key
-        )
+        if body.mode == "edit":
+            if not body.source_url or not body.source_url.startswith("https://"):
+                raise HTTPException(status_code=422, detail="Edit requires a reference image")
+            handle = await generators["edit"].generate.spawn.aio(
+                body.prompt, body.aspect, body.resolution, body.quality,
+                body.source_url, progress_key
+            )
+        else:
+            handle = await generators[body.mode].generate.spawn.aio(
+                body.prompt, body.aspect, body.resolution, body.quality, progress_key
+            )
         await progress_store.put.aio(handle.object_id, progress_key)
         return {"id": handle.object_id, "status": "queued"}
 
@@ -272,6 +331,8 @@ def api():
         authenticate(authorization)
         if body.mode not in generators or body.aspect not in SIZES or body.resolution not in RESOLUTIONS or body.quality not in PRESETS[body.mode]:
             raise HTTPException(status_code=422, detail="Unsupported generation options")
+        if body.mode == "edit":
+            raise HTTPException(status_code=422, detail="Use /submit for image edits")
         return await generators[body.mode].generate.remote.aio(
             body.prompt, body.aspect, body.resolution, body.quality
         )
