@@ -314,7 +314,6 @@
         </section>
       </div>
     </div>
-    <footer><span>GEN / CREATIVE IMAGE LAB</span><span>DESIGN IS AN EXPERIMENT.</span><span>POWERED BY MODAL</span></footer>
   </div>
 </div>
 <style>
@@ -486,5 +485,44 @@
     .canvas .empty{min-height:40svh}
     .canvashead{padding:4px 0 10px}
     .promptbox textarea{font-size:16px}
+  }
+
+  /* Full-viewport studio: scrolling is confined to controls on desktop. */
+  @media (min-width:901px) {
+    :global(html),:global(body){height:100%;overflow:hidden}
+    .app{height:100dvh;min-height:0;overflow:hidden}
+    .workspace{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+    .topbar{height:48px;min-height:48px;flex-shrink:0}
+    .content{flex:1 1 auto;min-height:0;overflow:hidden;padding:9px 12px 10px}
+    .layout{height:100%;min-height:0;grid-template-columns:clamp(330px,29vw,410px) minmax(0,1fr);gap:10px;align-items:stretch}
+    .controls{height:100%;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:12px 12px 14px}
+    .canvasarea{height:100%;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+    .canvashead{flex:0 0 auto;padding:3px 0 9px}
+    .canvas{flex:1 1 0;height:0;min-height:0;max-height:none;margin-top:7px;overflow:hidden}
+    .canvas .empty{height:100%;min-height:0;max-height:100%;overflow:auto;padding:12px}
+    .heroimage{display:block;max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain}
+    .resultbar,.underbar{flex:0 0 auto;padding:8px 2px}
+    .resultprompt{flex:0 0 auto;max-height:65px;overflow:auto;padding:8px 0}
+    .historyhead{flex:0 0 auto;margin-top:7px}
+    .gallery{flex:0 0 auto;max-width:100%;padding:6px 0;gap:7px}
+    .gallery button{height:54px;width:54px}
+    .promptbox textarea{min-height:76px}
+    .prompthead,.settingshead{margin-top:12px;padding-top:11px}
+    .memorybox{margin-top:8px}
+    .settinglabel.spaced{margin-top:9px}
+    .settinglabel{margin:9px 0 6px}
+    .ratios button{height:43px}
+    .choicegrid button{min-height:43px;padding:7px 8px}
+    .submitrow{margin-top:11px}
+  }
+  /* Phone/tablet: ordinary document scrolling and a proportionate preview. */
+  @media (max-width:900px) {
+    :global(html),:global(body){height:auto;overflow:auto}
+    .app,.workspace{height:auto;min-height:100dvh;overflow:visible}
+    .content,.layout,.controls,.canvasarea{height:auto;max-height:none;overflow:visible}
+    .canvasarea{display:flex;flex-direction:column;min-width:0}
+    .canvas{width:100%;height:auto;min-height:0;aspect-ratio:4/3;max-height:70svh;flex:none;overflow:hidden}
+    .canvas .empty{width:100%;height:100%;min-height:0;padding:14px}
+    .heroimage{max-width:100%;max-height:100%;object-fit:contain}
   }
 </style>
