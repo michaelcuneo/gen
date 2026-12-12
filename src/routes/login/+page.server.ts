@@ -1,5 +1,5 @@
 import { redirect, fail } from '@sveltejs/kit';
-import { account, sendLoginCode, consumeLoginCode, establishSession, normaliseEmail, checkSameOrigin, takeSlot } from '$lib/server/security';
+import { account, sendLoginCode, consumeLoginCode, establishSession, normaliseEmail, checkSameOrigin, takeSlot, refundSlot } from '$lib/server/security';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = ({ locals }) => {
@@ -15,14 +15,18 @@ export const actions: Actions = {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       return fail(400, { message: 'Enter a valid email address.' });
     }
-    const ipLimit = await takeSlot('LOGIN-IP#' + getClientAddress(), 'code-15m', 10, 900);
-    const emailLimit = await takeSlot('LOGIN-EMAIL#' + email, 'code-15m', 3, 900);
+    const ipLimit = await takeSlot('LOGIN-IP#' + getClientAddress(), 'code-15m-v2', 10, 900);
+    const emailLimit = await takeSlot('LOGIN-EMAIL#' + email, 'code-15m-v2', 3, 900);
     if (!ipLimit.allowed || !emailLimit.allowed) return fail(429, { message: 'Too many code requests. Try again later.' });
     const user = await account(email);
     if (user) {
       try { await sendLoginCode(email); }
       catch (error) {
         console.error('SES login email could not be sent', error);
+        await Promise.all([
+          refundSlot('LOGIN-IP#' + getClientAddress(), 'code-15m-v2', 900),
+          refundSlot('LOGIN-EMAIL#' + email, 'code-15m-v2', 900)
+        ]);
         return fail(503, { message: 'Unable to send the code right now. Try again shortly.' });
       }
     }
