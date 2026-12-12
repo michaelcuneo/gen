@@ -58,25 +58,30 @@ The app exposes `POST /submit`, `GET /status/{job_id}`, and legacy `POST /genera
 
 **First run:** Design and Photography download additional model weights, and cold GPU workers must load them before generating. More expensive quality settings can take longer and incur additional Modal costs.
 
-## Invite-only accounts and quotas (no Cognito)
+## Invite-only passwordless sign-in (no Cognito)
 
-Gen uses its own account table in DynamoDB, scrypt-hashed passwords, signed HttpOnly session cookies, origin checks on mutating requests, and DynamoDB atomic request counters. Sign-in is invite-only, with no public registration.
+Gen stores invite-only account records in DynamoDB and uses **six-digit email verification codes** delivered through AWS SES. There are no passwords. Each code is HMAC-hashed at rest, single-use, expires after ten minutes, and allows at most five incorrect attempts. Login request and verification attempts are throttled by email and IP. After verification, Gen issues a signed HttpOnly session cookie.
 
-GPU submissions are limited to **3 per minute** and **30 per UTC day per account**. Login attempts are capped separately by email and IP (within 15 minutes). All generation job status calls verify job ownership. Gallery records are partitioned by the account identifier.
+GPU submissions are limited to **3 per minute** and **30 per UTC day per account** using DynamoDB atomic counters. Job-status requests verify account ownership.
 
-Configure a strong session signing secret before starting either stage:
+Before starting the dev stage, set a session signing key and an SES-verified sender:
 
 ```sh
 npx sst secret set SessionKey "$(openssl rand -base64 48)" --stage dev
+npx sst secret set MailFrom 'Gen <login@your-verified-domain.example>' --stage dev
 ```
 
-Once the SST infrastructure has been created, issue an account:
+Replace the example sender with an identity verified in AWS SES in **ap-southeast-2**. If SES is still in sandbox mode, **recipient addresses must also be verified**; request production sending access before inviting unverified addresses.
+
+Start SST, then invite an account by email:
 
 ```sh
 npx sst shell --stage dev -- node scripts/create-user.mjs you@example.com
 ```
 
-The script prints a random initial password **once**; store it privately and do not paste it into GitHub, logs or chat. Run the same command against `--stage production` to invite users in production, after configuring the production session key. The current MVP has no self-service password reset or administrative invitation dashboard.
+Users enter their email at `/login`, receive a code from SES, and verify it to access their private studio and gallery. Configure `SessionKey` and `MailFrom` again for `--stage production` before deploying that stage.
+
+There is no public registration, password reset, or administrative invitation dashboard. Keep the sign-in sender domain and SES identity under your control.
 
 ## Private image gallery
 
