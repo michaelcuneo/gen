@@ -3,7 +3,7 @@ import { Resource } from 'sst';
 import type { RequestHandler } from './$types';
 import { checkSameOrigin, takeSlot } from '$lib/server/security';
 import { recordJob, ownedJob } from '$lib/server/gallery';
-import { getCreativeMemory, referenceImageUrl } from '$lib/server/creative';
+import { getCreativeMemory, getRecentCreativePrompts, referenceImageUrl } from '$lib/server/creative';
 
 const modes = new Set(['design', 'photography', 'fast', 'edit']);
 const aspects = new Set(['square', 'landscape', 'portrait', 'wide', 'tall']);
@@ -49,9 +49,12 @@ export const POST: RequestHandler = async ({ request, locals }) => {
   let finalPrompt = prompt.trim();
   if (useMemory === true) {
     const notes = await getCreativeMemory(viewer);
-    if (notes) finalPrompt = 'Creative preferences (honour when compatible with the request): ' + notes + '\\n' + finalPrompt;
+    if (notes) finalPrompt = 'Creative preferences (honour when compatible with the request): ' + notes + '\n' + finalPrompt;
+    const previous = await getRecentCreativePrompts(viewer);
+    if (previous.length) finalPrompt = 'Prior ideas from this account (context only; current request takes priority): ' + previous.join(' | ') + '\n' + finalPrompt;
   }
-    // Atomic, persistent usage limits. One GPU submission consumes a quota slot.
+  finalPrompt = finalPrompt.slice(0, 2000);
+  // Atomic, persistent usage limits. One GPU submission consumes a quota slot.
   const minute = await takeSlot(viewer.accountId, 'generate-60s', 3, 60);
   if (!minute.allowed) return json({ error: 'Too many generations. Try again shortly.', retryAfter: minute.reset }, { status: 429, headers: { 'retry-after': String(Math.max(1, minute.reset - Math.floor(Date.now() / 1000))) } });
   const daily = await takeSlot(viewer.accountId, 'generate-day', 30, 86400);
