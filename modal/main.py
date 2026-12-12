@@ -283,7 +283,7 @@ def api():
     @service.post("/submit")
     async def submit(body: GenerateRequest, authorization: str | None = Header(default=None)):
         authenticate(authorization)
-        if body.mode not in generators or body.aspect not in SIZES or body.resolution not in RESOLUTIONS or body.quality not in PRESETS[body.mode]:
+        if body.mode not in generators or body.aspect not in SIZES or body.resolution not in RESOLUTIONS or body.quality not in PRESETS["design" if body.mode == "edit" else body.mode]:
             raise HTTPException(status_code=422, detail="Unsupported generation options")
         progress_key = secrets.token_urlsafe(24)
         await progress_store.put.aio(progress_key, {
