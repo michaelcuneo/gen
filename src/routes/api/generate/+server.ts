@@ -6,7 +6,7 @@ import { recordJob } from '$lib/server/gallery';
 
 const modes = new Set(['design', 'photography', 'fast']);
 const aspects = new Set(['square', 'landscape', 'portrait', 'wide', 'tall']);
-const resolutions = new Set(['small', 'medium', 'large']);
+const resolutions = new Set(['small', 'medium', 'large', '4k', '6k', '8k']);
 const qualities = new Set(['draft', 'standard', 'high']);
 
 export const POST: RequestHandler = async ({ request, locals }) => {
