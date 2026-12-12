@@ -1,5 +1,5 @@
 import { Resource } from 'sst';
-import { DynamoDBClient, GetItemCommand, PutItemCommand, QueryCommand } from '@aws-sdk/client-dynamodb';
+import { DynamoDBClient, GetItemCommand, PutItemCommand, QueryCommand, DeleteItemCommand } from '@aws-sdk/client-dynamodb';
 import { S3Client, PutObjectCommand, GetObjectCommand } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import type { Viewer } from './security';
@@ -26,6 +26,15 @@ export async function recordJob(viewer: Viewer, id: string, settings: JobSetting
       createdAt: { S: new Date().toISOString() }
     },
     ConditionExpression: 'attribute_not_exists(pk)'
+  }));
+  await db.send(new PutItemCommand({
+    TableName: table(),
+    Item: {
+      pk: { S: viewer.accountId },
+      sk: { S: 'PENDING#' + id },
+      id: { S: id },
+      createdAt: { S: new Date().toISOString() }
+    }
   }));
 }
 
@@ -80,6 +89,22 @@ export async function persistImage(viewer: Viewer, id: string, meta: JobSettings
   } catch (error) {
     if (!(error instanceof Error && error.name === 'ConditionalCheckFailedException')) throw error;
   }
+  await db.send(new DeleteItemCommand({
+    TableName: table(),
+    Key: { pk: { S: viewer.accountId }, sk: { S: 'PENDING#' + id } }
+  }));
+}
+
+export async function listPending(viewer: Viewer) {
+  const response = await db.send(new QueryCommand({
+    TableName: table(),
+    KeyConditionExpression: 'pk = :pk AND begins_with(sk, :prefix)',
+    ExpressionAttributeValues: {
+      ':pk': { S: viewer.accountId }, ':prefix': { S: 'PENDING#' }
+    },
+    Limit: 20
+  }));
+  return (response.Items || []).flatMap(item => item.id?.S ? [item.id.S] : []);
 }
 
 export async function listImages(viewer: Viewer, limit = 24) {
